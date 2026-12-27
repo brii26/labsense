@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+
+# Runtime data & local outputs
+data/raw/
+data/clean/
+data/features/
+data/truth_log.jsonl
+*.log
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
