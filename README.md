@@ -37,9 +37,10 @@ The main challenge is telling a **broken sensor** (one sensor behaving different
 | Hyperparameter optimisation | Optuna | Taught in the course. Uses the TPE sampler with a fixed seed, and logs each trial as an MLflow nested run. The holdout set used by the promotion gate is kept separate from the HPO validation set. |
 | Experiment tracking and model registry | MLflow | Tracks parameters, features, data version, and metrics for every run, with nested runs for hyperparameter search. Manages model stages (candidate, production, archived) for promotion and rollback, and keeps old versions instead of deleting them. Run metadata is stored in PostgreSQL and model artifacts on a local Docker volume. |
 | Drift detection | Evidently AI (Kolmogorov-Smirnov test and PSI) | Used in the course for data drift reports. PSI and KS are well-known tests that are easy to justify and explain. The version is pinned because its API changes between releases. |
-| Model serving | FastAPI | The most widely used framework for Python APIs. Lightweight, and makes it easy to expose `/predict` and `/metrics`. |
-| Monitoring | Prometheus and Grafana | Standard stack for operational metrics such as faults per sensor, prediction latency, and consumer lag. |
+| Model serving | BentoML | Used in the course (UAS L14) and separates the model runner from the API service. Implemented as a thin BentoML service loading the `production` model directly from MLflow Registry and fetching online features from Feast, exposing `/predict`, `/reload-model`, and `/metrics`. |
+| Monitoring | Prometheus and Grafana | Standard stack for operational metrics (faults per sensor, prediction latency, consumer lag) and 3-layer SLI/SLO, error budget, and burn-rate tracking. |
 | Alert routing | Alertmanager | Taught in the course. Groups, deduplicates, and routes alerts from Prometheus rules to the alert webhook. |
 | Alert receiver | FastAPI | A small webhook endpoint that receives fault alerts and stores them for comparison with the truth log. |
 | Failure notifications | Discord webhook | Free and simple way to notify the team when a pipeline step fails. |
 | Deployment | Docker Compose | Starts the whole system from a clean state with a single command. |
+| CI/CD | GitLab CI, `ruff`, `pytest`, Trivy | Automates linting, unit tests, Docker image builds, and container vulnerability scanning on every push and Merge Request. |
