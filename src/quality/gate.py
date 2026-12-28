@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import pandas as pd
 from prometheus_client import Gauge
 
+from src.metrics_push import push
+
 WINDOW = ("2004-02-28", "2004-04-05")
 COLUMNS = ["moteid", "timestamp", "epoch", "temperature", "humidity", "light", "voltage"]
 
@@ -95,6 +97,7 @@ def export_slis(routed: dict[str, pd.DataFrame]) -> tuple[float, float]:
         completeness = cells / (passed["moteid"].nunique() * n_windows)
     VALIDITY.set(validity)
     COMPLETENESS.set(completeness)
+    push("quality-gate")
     return validity, completeness
 
 
