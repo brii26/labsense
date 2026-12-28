@@ -2,7 +2,7 @@
 # Idempotent topic creation. Partitioned readings keeps per-sensor order (key = moteid).
 set -eu
 
-KAFKA_BIN=/opt/kafka/bin
+KAFKA_BIN="${KAFKA_BIN:-/opt/kafka/bin}"
 BOOTSTRAP="${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
 
 "$KAFKA_BIN/kafka-topics.sh" --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
