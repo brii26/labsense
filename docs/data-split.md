@@ -1,5 +1,9 @@
 # Data split
 
+The files are not in Git. Download `splits.zip` (and `dataset.zip` for the raw data) from
+https://github.com/nanaatan/labsense-data/releases/latest, then unzip `splits.zip` into
+`data/splits/` and `dataset.zip` into `data/raw/`.
+
 The dataset file holds 1 905 352 full rows from 2004-02-28 to 2004-03-23 (25 days, 54 sensors).
 The split is by time, never random: a random split would put neighbouring readings of the same
 sensor in both train and test and hide drift.

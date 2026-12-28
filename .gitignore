@@ -24,3 +24,5 @@ data/truth_log.jsonl
 .DS_Store
 .vscode/
 .idea/
+data/splits/*.txt
+data/share/
