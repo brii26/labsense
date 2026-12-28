@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
-from prometheus_client import Gauge
+from prometheus_client import CollectorRegistry, Gauge
 
 from src.alert_receiver.detect import records
 from src.features.windows import nearest, read_locations
@@ -17,8 +17,11 @@ from src.serving.client import call
 from src.training.labels import read_lines
 from src.training.train import window_table
 
+CANARY_REGISTRY = CollectorRegistry()
 RECALL = Gauge(
-    "labsense_canary_probe_recall", "Share of known faulty canary windows the service flagged"
+    "labsense_canary_probe_recall",
+    "Share of known faulty canary windows the service flagged",
+    registry=CANARY_REGISTRY,
 )
 
 
@@ -36,7 +39,7 @@ def probe(service: str, windows: pd.DataFrame) -> float:
     answers = json.loads(call(service, "/predict", {"windows": records(windows), "probe": True}))
     recall = sum(a["is_fault"] for a in answers) / len(answers)
     RECALL.set(recall)
-    push("canary-probe")
+    push("canary-probe", registry=CANARY_REGISTRY)
     return recall
 
 

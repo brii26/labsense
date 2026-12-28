@@ -3,13 +3,13 @@
 import logging
 import os
 
-from prometheus_client import REGISTRY, push_to_gateway
+from prometheus_client import REGISTRY, CollectorRegistry, push_to_gateway
 
 log = logging.getLogger(__name__)
 
 
-def push(job: str) -> bool:
-    """Push the default registry under `job` when LABSENSE_PUSHGATEWAY is set (host:port).
+def push(job: str, registry: CollectorRegistry | None = None) -> bool:
+    """Push `registry` (or default REGISTRY) under `job` when LABSENSE_PUSHGATEWAY is set.
 
     A gateway that is down only logs a warning: a metric must never fail the batch job.
     """
@@ -17,7 +17,7 @@ def push(job: str) -> bool:
     if not address:
         return False
     try:
-        push_to_gateway(address, job=job, registry=REGISTRY)
+        push_to_gateway(address, job=job, registry=registry or REGISTRY)
     except OSError as e:
         log.warning("pushgateway %s unreachable: %s", address, e)
         return False
