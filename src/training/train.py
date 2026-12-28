@@ -32,6 +32,16 @@ FEATURES = [
     "temp_diff_nb",
 ]
 
+# What the model reads: only values relative to the sensor's own window and its neighbours, so a
+# room-wide shift of every sensor (C05) does not look like a fault. FEATURES stays the full set.
+MODEL_FEATURES = [
+    "n_readings",
+    "temperature_std",
+    "humidity_range",
+    "temp_delta_prev",
+    "temp_diff_nb",
+]
+
 
 def window_table(lines: list[str], seed: int, faults: int, neighbours: dict) -> pd.DataFrame:
     """Window features with a `label` that is 1 when any row of the window lies in a fault.
@@ -78,8 +88,8 @@ def main() -> None:
         n_jobs=2,
         random_state=0,
     )
-    model.fit(train[FEATURES], train["label"])
-    predicted = model.predict(canary[FEATURES])
+    model.fit(train[MODEL_FEATURES], train["label"])
+    predicted = model.predict(canary[MODEL_FEATURES])
     result = {
         "model": "xgboost",
         "f1": round(float(f1_score(canary["label"], predicted)), 4),
@@ -93,7 +103,7 @@ def main() -> None:
         "canary_data_version": data_version(canary_lines),
         "train_seed": a.train_seed,
         "canary_seed": a.canary_seed,
-        "features": FEATURES,
+        "features": MODEL_FEATURES,
     }
     a.out.parent.mkdir(parents=True, exist_ok=True)
     model.save_model(str(a.out.with_suffix(".json")))

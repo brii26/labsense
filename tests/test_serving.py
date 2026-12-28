@@ -13,7 +13,7 @@ VERSIONS = {"train": "a", "validation": "b", "canary": "c"}
 
 
 def window(temperature: float, sensor: int) -> dict:
-    return {f: 0.0 for f in FEATURES} | {"temperature_mean": temperature, "moteid": sensor}
+    return {f: 0.0 for f in FEATURES} | {"temp_diff_nb": temperature, "moteid": sensor}
 
 
 class ServingTest(unittest.TestCase):
@@ -27,7 +27,7 @@ class ServingTest(unittest.TestCase):
             second = register(run)
             promote(second)
             model, version, threshold = load_production()
-            answers = score(model, threshold, [window(20.0, 3), window(25.0, 9)])
+            answers = score(model, threshold, [window(0.5, 3), window(5.0, 9)])
         self.assertEqual(version, second)
         self.assertEqual(threshold, 0.5)
         self.assertEqual([a["moteid"] for a in answers], [3, 9])
