@@ -35,7 +35,7 @@ def main() -> None:
     s = get_settings()
     start_http_server(8000)  # scrape http://localhost:8000/metrics
     while True:
-        dlq = Dlq(s.kafka_bootstrap_servers, s.kafka_dlq_topic)
+        dlq = Dlq(s.kafka_bootstrap_servers, s.kafka_dlq_topic, s.postgres_dsn)
         consume(s.kafka_bootstrap_servers, s.kafka_readings_topic, "validator", 3600, dlq)
 
 

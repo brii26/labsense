@@ -3,6 +3,7 @@
 import unittest
 import uuid
 
+import psycopg
 from confluent_kafka import Consumer, Producer
 from confluent_kafka.admin import AdminClient, NewTopic
 
@@ -77,6 +78,40 @@ class DlqTest(unittest.TestCase):
             print(f"message {i}: {'valid' if r is None else 'INVALID ' + r}")
         self.assertEqual([r is None for r in results], [True, False, True, False, False, True])
         self.assertEqual(len(read_all(dlq)), 3)
+
+
+def pg_up() -> bool:
+    try:
+        psycopg.connect(get_settings().postgres_dsn, connect_timeout=3).close()
+        return True
+    except psycopg.Error:
+        return False
+
+
+@unittest.skipUnless(broker_up(SERVERS) and pg_up(), "needs Kafka and PostgreSQL")
+class DlqMirrorTest(unittest.TestCase):
+    def test_every_dlq_message_has_one_queryable_row(self):
+        dsn = get_settings().postgres_dsn
+        readings, dlq_topic = new_topic(self, "readings-t"), new_topic(self, "dlq-t")
+        good = to_message(GOOD)
+        bad = [to_message(TOO_HOT), ("48", b"\xff\xfe not utf8"), (None, "{")]
+        send(readings, [good, *bad, good])
+        with psycopg.connect(dsn, autocommit=True) as db:
+            before = db.execute("SELECT count(*) FROM dlq").fetchone()[0]
+            consume(SERVERS, readings, uuid.uuid4().hex, 4, Dlq(SERVERS, dlq_topic, dsn))
+            rows = db.execute(
+                "SELECT error_reason, kafka_partition, kafka_offset, left(raw_payload, 30)"
+                " FROM dlq ORDER BY id DESC LIMIT 3"
+            ).fetchall()[::-1]
+            after = db.execute("SELECT count(*) FROM dlq").fetchone()[0]
+
+        on_topic = len(read_all(dlq_topic))
+        print("SELECT error_reason, kafka_partition, kafka_offset, left(raw_payload, 30) FROM dlq:")
+        for r in rows:
+            print("  ", r)
+        print(f"rows added: {after - before}; messages on the dlq topic: {on_topic}")
+        self.assertEqual((after - before, on_topic), (3, 3))
+        self.assertEqual([r[0] for r in rows][0], "temperature: less_than_equal")
 
 
 if __name__ == "__main__":
