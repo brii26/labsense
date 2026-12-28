@@ -10,7 +10,7 @@
       "id": 1,
       "type": "bargauge",
       "title": "Faults per sensor",
-      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
+      "gridPos": { "h": 28, "w": 24, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "options": {
         "orientation": "horizontal",
