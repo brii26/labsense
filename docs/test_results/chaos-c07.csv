@@ -1,0 +1,2 @@
+case,variant,steady_state,outcome,stop_condition
+C07,5 percent damaged messages (45 of 900) in 4 defect types,not measured in the run: validity and freshness SLIs were not read during it (baseline run: contract validity 0.999 and freshness 0.961 on clean data),met for the DLQ: 45 of 45 damaged messages are in the DLQ table with a field-level reason; the consumer counted 45 invalid and 855 valid as planned; Parquet persistence of the valid messages not reconciled (890 of 1000 payloads of the two runs found),not hit: the consumer kept running
