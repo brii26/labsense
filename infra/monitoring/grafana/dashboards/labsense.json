@@ -114,11 +114,49 @@
         }
       ]
     },
+    { "id": 40, "type": "row", "title": "SLO error budget", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 }, "panels": [] },
+    {
+      "id": 41,
+      "type": "bargauge",
+      "title": "Error budget remaining per SLO (10 min window)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": { "calcs": ["lastNotNull"], "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sort_desc(slo:error_budget_remaining:ratio)",
+          "legendFormat": "{{layer}}: {{slo}}",
+          "instant": true
+        }
+      ]
+    },
     {
       "id": 1,
       "type": "bargauge",
       "title": "Faults per sensor",
-      "gridPos": { "h": 20, "w": 24, "x": 0, "y": 27 },
+      "gridPos": { "h": 20, "w": 24, "x": 0, "y": 38 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "options": {
         "orientation": "horizontal",
