@@ -48,6 +48,24 @@ def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
+def add_more_features(table: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFrame:
+    """Add `temperature_std`, `temp_delta_prev`, `humidity_range` (formulas: docs/features.md)."""
+    t = pd.to_datetime(readings["timestamp"])
+    g = readings.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])
+    extra = pd.DataFrame(
+        {
+            "temperature_std": g["temperature"].std(),
+            "humidity_range": g["humidity"].max() - g["humidity"].min(),
+        }
+    ).reset_index()
+    out = table.merge(extra, on=["moteid", "window_start"], how="left")
+    out = out.sort_values(["moteid", "window_start"])
+    prev = out.groupby("moteid")["temperature_mean"].shift(1)
+    gap = out.groupby("moteid")["window_start"].diff() == pd.Timedelta(WINDOW)
+    out["temp_delta_prev"] = (out["temperature_mean"] - prev).where(gap)
+    return out.reset_index(drop=True)
+
+
 def add_temp_diff_nb(table: pd.DataFrame, neighbours: dict[int, list[int]]) -> pd.DataFrame:
     """Add `temp_diff_nb`: window temperature minus the mean of the 5 nearest sensors' temperatures.
 
@@ -67,15 +85,20 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--file", type=Path, default=Path("data/splits/stream.txt"))
     p.add_argument("--rows", type=int, default=200_000, help="read only the first rows of the file")
+    p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
     a = p.parse_args()
     raw = read_readings(a.file, a.rows)
     routed = route(raw)
-    table = aggregate(routed["pass"])
+    table = add_more_features(aggregate(routed["pass"]), routed["pass"])
     dup = table.duplicated(["moteid", "window_start"]).sum()
+    if a.locations.exists():
+        table = add_temp_diff_nb(table, nearest(read_locations(a.locations)))
     print(f"read {len(raw)} rows from {a.file}; {len(routed['pass'])} passed the gate")
     print(f"window table: {len(table)} rows, {table['moteid'].nunique()} sensors, "
           f"{table['window_start'].nunique()} windows, duplicate (sensor, window) rows: {dup}")
-    print(table.head(8).to_string(index=False))
+    shown = ["moteid", "window_start", "temperature_mean", "temp_diff_nb", "temperature_std",
+             "temp_delta_prev", "humidity_range"]
+    print(table[[c for c in shown if c in table.columns]].dropna().head(8).to_string(index=False))
 
 
 if __name__ == "__main__":

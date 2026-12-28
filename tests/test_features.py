@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from src.features.windows import add_temp_diff_nb, aggregate, nearest
+from src.features.windows import add_more_features, add_temp_diff_nb, aggregate, nearest
 from src.quality.gate import COLUMNS
 
 
@@ -32,6 +32,26 @@ class NeighbourTest(unittest.TestCase):
                 (2, "2004-03-16 14:01:00", 1, 21.0, 35.0, 900.0, 2.6)]
         out = add_temp_diff_nb(aggregate(pd.DataFrame(rows, columns=COLUMNS)), nearest(locations()))
         self.assertAlmostEqual(out.set_index("moteid").loc[1, "temp_diff_nb"], 4.0)
+
+
+class MoreFeaturesTest(unittest.TestCase):
+    def test_std_range_and_delta_match_hand_values(self):
+        # window 14:00: temperatures 20 and 22 -> std 1.414, humidity 30 and 36 -> range 6
+        # window 14:05: one reading at 23.0 -> delta to the previous mean 21.0 is 2.0
+        rows = [
+            (1, "2004-03-16 14:01:00", 1, 20.0, 30.0, 900.0, 2.6),
+            (1, "2004-03-16 14:02:00", 2, 22.0, 36.0, 900.0, 2.6),
+            (1, "2004-03-16 14:06:00", 3, 23.0, 33.0, 900.0, 2.6),
+            (1, "2004-03-16 14:21:00", 4, 25.0, 33.0, 900.0, 2.6),  # gap: no previous window
+        ]
+        df = pd.DataFrame(rows, columns=COLUMNS)
+        out = add_more_features(aggregate(df), df).set_index("window_start")
+        first, second, after_gap = out.iloc[0], out.iloc[1], out.iloc[2]
+        self.assertAlmostEqual(first["temperature_std"], 2**0.5)
+        self.assertAlmostEqual(first["humidity_range"], 6.0)
+        self.assertTrue(pd.isna(first["temp_delta_prev"]))
+        self.assertAlmostEqual(second["temp_delta_prev"], 2.0)
+        self.assertTrue(pd.isna(after_gap["temp_delta_prev"]))
 
 
 if __name__ == "__main__":
