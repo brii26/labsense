@@ -1,5 +1,10 @@
-"""Scheduled pipeline: quality gate, then features, then drift check, then retrain if needed."""
+"""Scheduled pipeline: quality gate, then features, then drift check, then retrain if needed.
 
+Every task works on the run's data interval (`ds`), never on the current time, and writes one
+overwritten file per day, so a retry or a second run of the same day changes nothing.
+"""
+
+from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
 
@@ -8,6 +13,10 @@ from airflow.sdk import dag, task
 DATA = Path("data")
 SPLITS = DATA / "splits"
 LOCATIONS = DATA / "raw" / "mote_locs.txt"
+OUT = DATA / "pipeline"
+RETRAIN_ARGS = Namespace(
+    store=DATA / "mlflow", splits=SPLITS, locations=LOCATIONS, rows=100_000, faults=40
+)
 
 
 @dag(
@@ -20,53 +29,27 @@ LOCATIONS = DATA / "raw" / "mote_locs.txt"
 def labsense_pipeline():
     @task
     def gate(ds: str) -> int:
-        """Rows of the day that pass the quality gate."""
-        from src.drift.report import day_lines
-        from src.quality.gate import route
-        from src.training.labels import to_frame
+        from src.pipeline import steps
 
-        return len(route(to_frame(day_lines(SPLITS / "stream.txt", ds)))["pass"])
+        return steps.gate(ds, SPLITS, OUT)
 
     @task
     def features(passed: int, ds: str) -> int:
-        """5-minute window features of the day."""
-        from src.drift.report import day_lines, windows
-        from src.features.windows import read_locations
+        from src.pipeline import steps
 
-        return len(windows(day_lines(SPLITS / "stream.txt", ds), read_locations(LOCATIONS)))
+        return steps.features(ds, SPLITS, LOCATIONS, OUT)
 
     @task
     def drift(window_count: int, ds: str) -> bool:
-        """True when the day's windows drifted from the training windows."""
-        from src.drift.detector import check_feature_drift
-        from src.drift.report import day_lines, windows
-        from src.features.windows import read_locations
-        from src.training.labels import read_lines
+        from src.pipeline import steps
 
-        locations = read_locations(LOCATIONS)
-        reference = windows(read_lines(SPLITS / "train.txt", 10**9), locations)
-        current = windows(day_lines(SPLITS / "stream.txt", ds), locations)
-        return check_feature_drift(reference, current).is_drifted
+        return steps.drift(ds, SPLITS, LOCATIONS, OUT)
 
     @task
-    def retrain(drifted: bool) -> str:
-        """Retrain only when drift was found; the promotion gate runs inside the job."""
-        if not drifted:
-            return "skipped: no drift"
-        from argparse import Namespace
+    def retrain(drifted: bool, ds: str) -> str:
+        from src.pipeline import steps
 
-        from src.drift.run_retrain import retrain as job
-
-        job(
-            Namespace(
-                store=DATA / "mlflow",
-                splits=SPLITS,
-                locations=LOCATIONS,
-                rows=100_000,
-                faults=40,
-            )
-        )
-        return "retrained"
+        return steps.retrain_if_drifted(ds, drifted, RETRAIN_ARGS, OUT)
 
     retrain(drift(features(gate())))
 

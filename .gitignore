@@ -27,5 +27,6 @@ data/truth_log.jsonl
 data/splits/*.txt
 data/share/
 data/models/
+data/pipeline/
 data/mlflow/
 data/feast/
