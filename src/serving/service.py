@@ -30,11 +30,16 @@ class Detector:
         return {"model_version": self.version, "threshold": self.threshold}
 
     @bentoml.api
-    def predict(self, windows: list[dict]) -> list[dict]:
-        """Window features per sensor in, fault_score and is_fault per sensor out."""
+    def predict(self, windows: list[dict], probe: bool = False) -> list[dict]:
+        """Window features per sensor in, fault_score and is_fault per sensor out.
+
+        A canary probe sends only faulty windows, so with probe=True the answers are not counted
+        in the flag rate and the faults per sensor.
+        """
         answers = score(self.model, self.threshold, windows)
-        WINDOWS.inc(len(answers))
-        for a in answers:
-            if a["is_fault"]:
-                FAULTS.labels(moteid=str(a["moteid"])).inc()
+        if not probe:
+            WINDOWS.inc(len(answers))
+            for a in answers:
+                if a["is_fault"]:
+                    FAULTS.labels(moteid=str(a["moteid"])).inc()
         return answers

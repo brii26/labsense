@@ -11,6 +11,7 @@ groups:
       - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: dataops_validity, layer: dataops}}
       - {record: slo:target:ratio, expr: vector(0.90), labels: {slo: mlops_drift_share, layer: mlops}}
       - {record: slo:target:ratio, expr: vector(0.95), labels: {slo: mlops_flag_rate, layer: mlops}}
+      - {record: slo:target:ratio, expr: vector(0.95), labels: {slo: mlops_canary_probe, layer: mlops}}
 
   - name: slo-sli
     interval: 5s
@@ -45,6 +46,10 @@ groups:
       - record: slo:sli:ratio
         labels: {slo: mlops_flag_rate, layer: mlops}
         expr: avg_over_time((slo:flag_rate:ratio1m <= bool 0.02)[10m:5s])
+      # canary probe: share of the window the probe caught at least 80 percent of the known faults
+      - record: slo:sli:ratio
+        labels: {slo: mlops_canary_probe, layer: mlops}
+        expr: avg_over_time((labsense_canary_probe_recall{job="canary-probe"} >= bool 0.8)[10m:5s])
 
   - name: slo-budget
     interval: 5s
