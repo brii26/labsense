@@ -1,0 +1,26 @@
+groups:
+  - name: labsense_fault_alerts
+    interval: 5s
+    rules:
+      - alert: SensorFaultDetected
+        # At 60x replay speed, 10s wall-clock corresponds to 10 minutes (2 five-minute windows) of data time.
+        expr: labsense_sensor_fault_score >= 0.5
+        for: 10s
+        labels:
+          severity: critical
+          alert_type: sensor_fault
+          service: labsense
+        annotations:
+          summary: "Possible faulty sensor detected on mote {{ $labels.moteid }}"
+          description: "Sensor {{ $labels.moteid }} exceeded fault threshold with score {{ $value }}."
+
+      - alert: HighFaultFlagRate
+        expr: labsense_flag_rate > 0.25
+        for: 15s
+        labels:
+          severity: warning
+          alert_type: slo_proxy
+          service: labsense
+        annotations:
+          summary: "High fleet fault flag rate ({{ $value }})"
+          description: "More than 25 percent of active sensors are flagged as faulty."
