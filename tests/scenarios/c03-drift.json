@@ -1,0 +1,4 @@
+[
+  {"id": "C03", "type": "drift", "sensor": 45, "start": "2004-03-16T14:00:00",
+   "duration_minutes": 600, "params": {"celsius_per_hour": 0.5, "max_celsius": 5.0}}
+]
