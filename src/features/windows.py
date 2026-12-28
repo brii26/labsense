@@ -42,7 +42,7 @@ def unique(readings: pd.DataFrame) -> pd.DataFrame:
 def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
     """One row per sensor and 5-minute window of event time."""
     clean = unique(clean)
-    t = pd.to_datetime(clean["timestamp"])
+    t = pd.to_datetime(clean["timestamp"], format="mixed")
     g = clean.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])
     out = g.agg(
         n_readings=("temperature", "size"),
@@ -57,7 +57,7 @@ def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
 def add_more_features(table: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFrame:
     """Add `temperature_std`, `temp_delta_prev`, `humidity_range` (formulas: docs/features.md)."""
     readings = unique(readings)
-    t = pd.to_datetime(readings["timestamp"])
+    t = pd.to_datetime(readings["timestamp"], format="mixed")
     g = readings.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])
     extra = pd.DataFrame(
         {

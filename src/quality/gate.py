@@ -27,7 +27,7 @@ def _bad_range(col: str, low: float, high: float | None = None):
 
 
 def _bad_timestamp(df: pd.DataFrame) -> pd.Series:
-    t = pd.to_datetime(df["timestamp"], errors="coerce")
+    t = pd.to_datetime(df["timestamp"], errors="coerce", format="mixed")
     end = pd.Timestamp(WINDOW[1]) + pd.Timedelta(days=1)
     return t.isna() | (t < pd.Timestamp(WINDOW[0])) | (t >= end)
 
@@ -88,7 +88,8 @@ def export_slis(routed: dict[str, pd.DataFrame]) -> tuple[float, float]:
     if passed.empty:
         completeness = 0.0
     else:
-        windows = pd.to_datetime(passed["timestamp"]).dt.floor(f"{WINDOW_MINUTES}min")
+        times = pd.to_datetime(passed["timestamp"], format="mixed")
+        windows = times.dt.floor(f"{WINDOW_MINUTES}min")
         n_windows = int((windows.max() - windows.min()) / pd.Timedelta(minutes=WINDOW_MINUTES)) + 1
         cells = len(set(zip(passed["moteid"], windows, strict=True)))
         completeness = cells / (passed["moteid"].nunique() * n_windows)

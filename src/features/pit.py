@@ -20,7 +20,7 @@ def future_dependence(
 
     Only windows that end at or before `cut` are compared; a clean feature builder returns none.
     """
-    t = pd.to_datetime(readings["timestamp"])
+    t = pd.to_datetime(readings["timestamp"], format="mixed")
     full = builder(readings)
     early = builder(readings[t < pd.Timestamp(cut)])
     key = ["moteid", "window_start"]
