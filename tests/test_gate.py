@@ -1,6 +1,15 @@
 import unittest
 
-from src.quality.gate import RULES, export_slis, route, run_rules
+from src.quality.gate import (
+    EXPECTED_CELLS,
+    PRESENT_CELLS,
+    RULES,
+    TOTAL_ROWS,
+    VALID_ROWS,
+    export_slis,
+    route,
+    run_rules,
+)
 from src.quality.sample import sample_batch
 
 
@@ -25,6 +34,10 @@ class SliTest(unittest.TestCase):
         validity, completeness = export_slis(route(sample_batch()))
         self.assertAlmostEqual(validity, 13 / 20)
         self.assertAlmostEqual(completeness, 13 / 70)
+        self.assertEqual(VALID_ROWS._value.get(), 13)
+        self.assertEqual(TOTAL_ROWS._value.get(), 20)
+        self.assertEqual(PRESENT_CELLS._value.get(), 13)
+        self.assertEqual(EXPECTED_CELLS._value.get(), 70)
 
 
 class RouteTest(unittest.TestCase):

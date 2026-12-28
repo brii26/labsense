@@ -19,6 +19,21 @@ DRIFT_SHARE = Gauge(
     "Share of features that drifted in the last check",
     registry=DRIFT_REGISTRY,
 )
+DRIFTED_FEATURES = Gauge(
+    "labsense_drift_drifted_features",
+    "Number of features that drifted in the last check",
+    registry=DRIFT_REGISTRY,
+)
+USABLE_FEATURES = Gauge(
+    "labsense_drift_usable_features",
+    "Number of usable features evaluated in the last check",
+    registry=DRIFT_REGISTRY,
+)
+CURRENT_ROWS = Gauge(
+    "labsense_drift_current_rows",
+    "Number of current window rows evaluated in the last drift check",
+    registry=DRIFT_REGISTRY,
+)
 
 
 @dataclass
@@ -88,6 +103,9 @@ def check_feature_drift(
             "drift_share": drift_share_threshold,
         },
     )
+    DRIFTED_FEATURES.set(len(drifted))
+    USABLE_FEATURES.set(len(usable))
+    CURRENT_ROWS.set(len(current_df))
     DRIFT_SHARE.set(share)
     push("drift-check", registry=DRIFT_REGISTRY)
     if report_dir is not None:
