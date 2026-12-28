@@ -3,6 +3,8 @@
 import argparse
 import random
 import secrets
+import time
+from datetime import datetime
 from pathlib import Path
 
 DEFAULT_PATH = Path("data/raw/data_shared.txt")
@@ -34,15 +36,53 @@ def replay(path: Path, sensor: int, count: int, seed: int) -> list[str]:
     return [header, *rows[start : start + count]]
 
 
+def row_time(line: str) -> datetime:
+    date, clock = line.split()[:2]
+    return datetime.fromisoformat(f"{date}T{clock}")
+
+
+def pace(rows, speed, wall_limit, now=time.monotonic, sleep=time.sleep):
+    """Yield rows no earlier than their data time / speed; stop once wall_limit seconds passed."""
+    t0, d0 = now(), row_time(rows[0])
+    for line in rows:
+        due = (row_time(line) - d0).total_seconds() / speed
+        if due > wall_limit:
+            return
+        wait = t0 + due - now()
+        if wait > 0:
+            sleep(wait)
+        yield line
+
+
+def paced_run(rows, speed, wall_limit, emit=print, now=time.monotonic, sleep=time.sleep):
+    """Emit rows at `speed`; return (data_seconds, wall_seconds, speedup) of what was emitted."""
+    t0, sent = now(), []
+    for line in pace(rows, speed, wall_limit, now, sleep):
+        emit(line)
+        sent.append(line)
+    wall = now() - t0
+    data = (row_time(sent[-1]) - row_time(sent[0])).total_seconds()
+    return data, wall, data / wall
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sensor", type=int, required=True)
     p.add_argument("--rows", type=int, default=10)
     p.add_argument("--seed", type=int, default=None, help="default: a fresh random seed, logged")
     p.add_argument("--path", type=Path, default=DEFAULT_PATH)
+    p.add_argument("--speed", type=float, default=60.0, help="data seconds per wall second")
+    p.add_argument("--wall-seconds", type=float, default=None, help="pace rows and stop after this")
     a = p.parse_args()
     seed = a.seed if a.seed is not None else secrets.randbits(32)
-    print("\n".join(replay(a.path, a.sensor, a.rows, seed)))
+    if a.wall_seconds is None:
+        print("\n".join(replay(a.path, a.sensor, a.rows, seed)))
+        return
+    # rows are about 31 s apart; 20 s is a safe lower bound for how many rows the window needs
+    rows = replay(a.path, a.sensor, int(a.wall_seconds * a.speed / 20) + 10, seed)
+    print(rows[0])
+    data, wall, speedup = paced_run(rows[1:], a.speed, a.wall_seconds)
+    print(f"# data_span={data:.1f}s wall_span={wall:.1f}s speedup={speedup:.1f}x")
 
 
 if __name__ == "__main__":
