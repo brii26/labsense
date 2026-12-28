@@ -2,47 +2,110 @@
   "uid": "labsense",
   "title": "LabSense",
   "schemaVersion": 39,
-  "version": 1,
-  "time": {
-    "from": "now-1h",
-    "to": "now"
-  },
+  "version": 2,
+  "time": { "from": "now-1h", "to": "now" },
   "refresh": "5s",
   "panels": [
+    { "id": 10, "type": "row", "title": "DataOps SLI", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }, "panels": [] },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Freshness: age of the newest raw file",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "labsense_raw_newest_file_age_seconds{job=\"ingestion-consumer\"}", "legendFormat": "newest raw file age" }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Completeness: window cells with data",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "labsense_gate_completeness_ratio{job=\"quality-gate\"}", "legendFormat": "completeness" }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Validity: rows passed by the gate",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "labsense_gate_validity_ratio{job=\"quality-gate\"}", "legendFormat": "validity" }
+      ]
+    },
+    { "id": 20, "type": "row", "title": "MLOps proxy SLI", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }, "panels": [] },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Drift share: features that drifted",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "labsense_drift_share{job=\"drift-check\"}", "legendFormat": "drift share" }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Flag rate: windows flagged as a fault",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(labsense_sensor_faults_total[1m])) / sum(rate(labsense_windows_scored_total[1m]))",
+          "legendFormat": "flag rate"
+        }
+      ]
+    },
+    { "id": 30, "type": "row", "title": "Service SLI", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 }, "panels": [] },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Availability: non-5xx share of /predict",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 19 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(bentoml_service_request_duration_seconds_count{endpoint=\"/predict\",http_response_code!~\"5..\"}[1m])) / sum(rate(bentoml_service_request_duration_seconds_count{endpoint=\"/predict\"}[1m]))",
+          "legendFormat": "non-5xx share"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Latency: share of /predict under 200 ms",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 19 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(bentoml_service_request_duration_seconds_bucket{endpoint=\"/predict\",le=\"0.2\"}[1m])) / sum(rate(bentoml_service_request_duration_seconds_count{endpoint=\"/predict\"}[1m]))",
+          "legendFormat": "under 200 ms"
+        }
+      ]
+    },
     {
       "id": 2,
       "type": "timeseries",
       "title": "Prediction latency p95 (/predict)",
-      "gridPos": {
-        "h": 10,
-        "w": 24,
-        "x": 0,
-        "y": 0
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "min": 0,
-          "custom": {
-            "axisLabel": "seconds",
-            "lineWidth": 2
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 19 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0, "custom": { "axisLabel": "seconds", "lineWidth": 2 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } },
       "targets": [
         {
           "refId": "A",
@@ -55,34 +118,15 @@
       "id": 1,
       "type": "bargauge",
       "title": "Faults per sensor",
-      "gridPos": {
-        "h": 22,
-        "w": 24,
-        "x": 0,
-        "y": 10
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
+      "gridPos": { "h": 20, "w": 24, "x": 0, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "options": {
         "orientation": "horizontal",
         "displayMode": "basic",
         "showUnfilled": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
+        "reduceOptions": { "calcs": ["lastNotNull"], "values": false }
       },
-      "fieldConfig": {
-        "defaults": {
-          "min": 0,
-          "decimals": 0
-        },
-        "overrides": []
-      },
+      "fieldConfig": { "defaults": { "min": 0, "decimals": 0 }, "overrides": [] },
       "targets": [
         {
           "refId": "A",

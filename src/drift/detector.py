@@ -10,6 +10,7 @@ from evidently import Report
 from evidently.presets import DataDriftPreset
 from prometheus_client import Gauge
 
+from src.metrics_push import push
 from src.training.train import FEATURES
 
 DRIFT_SHARE = Gauge("labsense_drift_share", "Share of features that drifted in the last check")
@@ -83,6 +84,7 @@ def check_feature_drift(
         },
     )
     DRIFT_SHARE.set(share)
+    push("drift-check")
     if report_dir is not None:
         save_report(result, report_dir)
     return result
