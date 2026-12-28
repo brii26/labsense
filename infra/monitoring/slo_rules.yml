@@ -6,9 +6,10 @@ groups:
     rules:
       - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: service_availability, layer: service}}
       - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: service_latency, layer: service}}
-      - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: dataops_freshness, layer: dataops}}
-      - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: dataops_completeness, layer: dataops}}
-      - {record: slo:target:ratio, expr: vector(0.99), labels: {slo: dataops_validity, layer: dataops}}
+      # freshness, completeness and validity are calibrated from the baseline run (docs/slo-targets.md)
+      - {record: slo:target:ratio, expr: vector(0.95), labels: {slo: dataops_freshness, layer: dataops}}
+      - {record: slo:target:ratio, expr: vector(0.85), labels: {slo: dataops_completeness, layer: dataops}}
+      - {record: slo:target:ratio, expr: vector(0.85), labels: {slo: dataops_validity, layer: dataops}}
       - {record: slo:target:ratio, expr: vector(0.90), labels: {slo: mlops_drift_share, layer: mlops}}
       - {record: slo:target:ratio, expr: vector(0.95), labels: {slo: mlops_flag_rate, layer: mlops}}
       - {record: slo:target:ratio, expr: vector(0.95), labels: {slo: mlops_canary_probe, layer: mlops}}
