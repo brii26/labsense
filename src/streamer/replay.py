@@ -75,6 +75,7 @@ def main() -> None:
     p.add_argument("--wall-seconds", type=float, default=None, help="pace rows and stop after this")
     p.add_argument("--scenario", type=Path, default=None, help="faults file, re-read while running")
     p.add_argument("--truth-log", type=Path, default=None, help="write one JSON line per fault")
+    p.add_argument("--kafka", action="store_true", help="publish to the readings topic")
     a = p.parse_args()
     seed = a.seed if a.seed is not None else secrets.randbits(32)
     if a.wall_seconds is None:
@@ -86,17 +87,29 @@ def main() -> None:
 
     watcher = ScenarioWatcher(a.scenario) if a.scenario else None
     truth = TruthLog(seed)
+    sink = None
+    if a.kafka:
+        from src.config import get_settings
+        from src.streamer.publish import KafkaSink
+
+        s = get_settings()
+        sink = KafkaSink(s.kafka_bootstrap_servers, s.kafka_readings_topic)
 
     def emit(line: str) -> None:
         faults = watcher.faults() if watcher else []
         truth.observe(line, faults)
-        print(inject(line, faults), flush=True)
+        out = inject(line, faults)
+        if sink:
+            sink.send(out)
+        print(out, flush=True)
 
     print(rows[0])
     print(pid_line(), flush=True)
     data, wall, speedup = paced_run(rows[1:], a.speed, a.wall_seconds, emit=emit)
     print(f"# data_span={data:.1f}s wall_span={wall:.1f}s speedup={speedup:.1f}x")
     print(pid_line())
+    if sink:
+        sink.close()
     if a.truth_log:
         truth.write(a.truth_log)
 
