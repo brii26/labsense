@@ -22,11 +22,11 @@ def snapshot(out: Path) -> dict[str, int]:
 def run(a: argparse.Namespace) -> dict[str, int]:
     steps.gate(a.day, a.splits, a.out)
     steps.features(a.day, a.splits, a.locations, a.out)
-    drifted = steps.drift(a.day, a.splits, a.locations, a.out)
+    report = steps.drift(a.day, a.splits, a.locations, a.out)
     args = Namespace(
         store=a.store, splits=a.splits, locations=a.locations, rows=a.rows, faults=40
     )
-    print("  retrain:", steps.retrain_if_drifted(a.day, drifted, args, a.out))
+    print("  retrain:", steps.retrain_if_drifted(a.day, report, args))
     return snapshot(a.out)
 
 

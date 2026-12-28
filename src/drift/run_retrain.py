@@ -5,25 +5,44 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import mlflow
+from mlflow import MlflowClient
+
 from src.drift.detector import check_feature_drift
 from src.drift.gate import evaluate_and_promote, should_retrain
 from src.drift.report import day_lines, windows
 from src.features.windows import nearest, read_locations
 from src.training.labels import read_lines
 from src.training.registry import register
-from src.training.track import SEEDS, log_run, use_store
+from src.training.track import EXPERIMENT, SEEDS, log_run, use_store
 from src.training.train import data_version, window_table
 from src.training.tune import FIRST
 
 
-def retrain(a: argparse.Namespace) -> int:
-    """The retrain job: fit on the splits, log the run, register it, then ask the F1 gate."""
+def last_retrain_ts(store: Path) -> datetime | None:
+    """The newest data time tagged on a retrain run, None when there was none."""
+    use_store(store)
+    runs = mlflow.search_runs(
+        experiment_names=[EXPERIMENT], filter_string="run_name = 'retrain'", output_format="list"
+    )
+    stamps = [r.data.tags["data_time"] for r in runs if "data_time" in r.data.tags]
+    return max(map(datetime.fromisoformat, stamps)) if stamps else None
+
+
+def retrain(a: argparse.Namespace, data_time: datetime | None = None) -> int:
+    """The retrain job: fit on the splits, log the run, register it, then ask the F1 gate.
+
+    `data_time` is tagged on the run so the gap check can find it again.
+    """
     use_store(a.store)
     near = nearest(read_locations(a.locations))
     lines = {n: read_lines(a.splits / f"{n}.txt", a.rows) for n in SEEDS}
     tables = {n: window_table(lines[n], SEEDS[n], a.faults, near) for n in SEEDS}
     versions = {n: data_version(lines[n]) for n in SEEDS}
-    version = register(log_run("retrain", FIRST, tables, versions))
+    run_id = log_run("retrain", FIRST, tables, versions)
+    if data_time is not None:
+        MlflowClient().set_tag(run_id, "data_time", data_time.isoformat())
+    version = register(run_id)
     print(f"retrain job finished: version {version}")
     print(evaluate_and_promote(version)[1])
     return version
@@ -52,7 +71,7 @@ def main() -> int:
     print(why)
     if go:
         print("RETRAIN JOB STARTED")
-        retrain(a)
+        retrain(a, now)
     else:
         print("RETRAIN JOB NOT STARTED")
     return 0
