@@ -19,7 +19,7 @@ def active(fault: Fault, line: str) -> bool:
     return fault.start <= t < fault.start + timedelta(minutes=fault.duration_minutes)
 
 
-IMPLEMENTED = {"offset"}
+IMPLEMENTED = {"offset", "silent"}
 
 
 def applied(line: str, faults: list[Fault]) -> list[Fault]:
@@ -30,11 +30,17 @@ def applied(line: str, faults: list[Fault]) -> list[Fault]:
 
 
 def inject(line: str, faults: list[Fault]) -> str:
-    """Return the row with every active fault applied. Only `offset` exists so far."""
+    """Return the row with every active `offset` applied. `silent` drops rows, see `silenced`."""
     fields = line.split()
     for fault in applied(line, faults):
-        fields[TEMP_FIELD] = f"{float(fields[TEMP_FIELD]) + fault.params['celsius']:.4f}"
+        if fault.type == "offset":
+            fields[TEMP_FIELD] = f"{float(fields[TEMP_FIELD]) + fault.params['celsius']:.4f}"
     return " ".join(fields)
+
+
+def silenced(line: str, faults: list[Fault]) -> bool:
+    """True when a `silent` fault covers this row: the sensor sends nothing."""
+    return any(f.type == "silent" for f in applied(line, faults))
 
 
 class TruthLog:

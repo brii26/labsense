@@ -22,6 +22,7 @@ Test: `python -m unittest tests.test_scenario`.
 | `offset` | adds a constant to the temperature | `celsius` |
 | `drift` | temperature grows linearly until a cap | `celsius_per_hour`, `max_celsius` |
 | `stuck` | repeats the first value of the window | none |
+| `silent` | the sensor sends nothing for the duration; the streamer drops its rows | none |
 | `spike` | one-off jump on single readings | `celsius` |
 | `shift_all` | every sensor shifts together (a room change, not a fault) | `celsius` |
 | `corrupt` | a fraction of messages are damaged | `fraction` |

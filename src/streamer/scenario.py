@@ -10,6 +10,7 @@ FAULT_TYPES: dict[str, tuple[str, ...]] = {
     "offset": ("celsius",),
     "drift": ("celsius_per_hour", "max_celsius"),
     "stuck": (),
+    "silent": (),
     "spike": ("celsius",),
     "shift_all": ("celsius",),
     "corrupt": ("fraction",),
