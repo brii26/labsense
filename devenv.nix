@@ -9,6 +9,7 @@
     apacheKafka
     postgresql
     prometheus
+    prometheus.cli # promtool
     prometheus-alertmanager
     prometheus-pushgateway
   ]

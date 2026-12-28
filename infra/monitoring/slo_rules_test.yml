@@ -1,0 +1,55 @@
+rule_files:
+  - slo_rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 1 bad request in 200: SLI 0.995 against a 0.99 SLO leaves half the budget
+  - interval: 1m
+    input_series:
+      - series: 'bentoml_service_request_duration_seconds_count{endpoint="/predict",http_response_code="200"}'
+        values: '0+199x20'
+      - series: 'bentoml_service_request_duration_seconds_count{endpoint="/predict",http_response_code="500"}'
+        values: '0+1x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="service_availability"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="service",slo="service_availability"}'
+            value: 0.5
+
+  # validity 0.995 against 0.99 leaves half the budget
+  - interval: 1m
+    input_series:
+      - series: 'labsense_gate_validity_ratio{job="quality-gate"}'
+        values: '0.995+0x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="dataops_validity"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="dataops",slo="dataops_validity"}'
+            value: 0.5
+
+  # a drift share of 0.4 is above 0.3 for the whole window: the budget is gone, floored at 0
+  - interval: 1m
+    input_series:
+      - series: 'labsense_drift_share{job="drift-check"}'
+        values: '0.4+0x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="mlops_drift_share"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="mlops",slo="mlops_drift_share"}'
+            value: 0
+
+  # fresh data (10 s old) all window: full budget
+  - interval: 1m
+    input_series:
+      - series: 'labsense_raw_newest_file_age_seconds{job="ingestion-consumer"}'
+        values: '10+0x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="dataops_freshness"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="dataops",slo="dataops_freshness"}'
+            value: 1
