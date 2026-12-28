@@ -52,7 +52,7 @@ class ValidityMetricTest(unittest.TestCase):
         port = 18000 + uuid.uuid4().int % 1000
         start_http_server(port)
         before = (scrape(port, "valid"), scrape(port, "invalid"))
-        seen = consume(servers, topic, topic, idle_seconds=4)
+        seen = len(consume(servers, topic, topic, idle_seconds=4))
         valid, invalid = scrape(port, "valid") - before[0], scrape(port, "invalid") - before[1]
 
         print(f"sent {GOOD} good + {BAD} bad = {GOOD + BAD}; consumed {seen}")
