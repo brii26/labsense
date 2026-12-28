@@ -19,7 +19,11 @@ SPLITS = DATA / "splits"
 LOCATIONS = DATA / "raw" / "mote_locs.txt"
 OUT = DATA / "pipeline"
 RETRAIN_ARGS = Namespace(
-    store=Path(os.environ.get("LABSENSE_MLFLOW_STORE", DATA / "mlflow")), splits=SPLITS, locations=LOCATIONS, rows=100_000, faults=40
+    store=Path(os.environ.get("LABSENSE_MLFLOW_STORE", DATA / "mlflow")),
+    splits=SPLITS,
+    locations=LOCATIONS,
+    rows=100_000,
+    faults=40,
 )
 
 

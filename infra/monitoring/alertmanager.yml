@@ -14,8 +14,15 @@ route:
       receiver: labsense-webhook
       group_by: ["alertname", "moteid"]
       continue: false
+    - matchers:
+        - alert_type="pipeline_failure"
+      receiver: pipeline-failure
+      group_by: ["alertname", "task"]
+      repeat_interval: 4h
 
 receivers:
+  # No notifier yet: the alert is listed in Alertmanager (UI and API) until it resolves.
+  - name: pipeline-failure
   - name: labsense-webhook
     webhook_configs:
       - url: http://host.docker.internal:8001/alertmanager

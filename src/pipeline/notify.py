@@ -1,4 +1,4 @@
-"""Tell a Discord channel which pipeline task failed."""
+"""Tell Alertmanager which pipeline task failed, so the failure shows with the other alerts."""
 
 import json
 import urllib.request
@@ -6,22 +6,34 @@ import urllib.request
 from src.config import get_settings
 
 
-def failure_message(context: dict) -> str:
-    """One line naming the DAG, the failed task, the day and the error."""
+def failure_alert(context: dict) -> list[dict]:
+    """One Alertmanager alert naming the DAG, the failed task, the day and the error."""
     ti = context["task_instance"]
-    return (
-        f"Pipeline failure: task `{ti.task_id}` of `{ti.dag_id}` failed for {context['ds']}: "
-        f"{context.get('exception')}"
-    )
+    return [
+        {
+            "labels": {
+                "alertname": "PipelineTaskFailed",
+                "alert_type": "pipeline_failure",
+                "severity": "critical",
+                "service": "labsense",
+                "dag": ti.dag_id,
+                "task": ti.task_id,
+                "day": context["ds"],
+            },
+            "annotations": {
+                "summary": f"Task {ti.task_id} of {ti.dag_id} failed for {context['ds']}",
+                "error": str(context.get("exception")),
+            },
+        }
+    ]
 
 
 def notify_failure(context: dict, url: str | None = None) -> None:
-    """Airflow `on_failure_callback`: post to the Discord webhook; with no URL, do nothing."""
-    url = url if url is not None else get_settings().discord_webhook_url
-    if not url:
-        return
-    body = json.dumps({"content": failure_message(context)}).encode()
+    """Airflow `on_failure_callback`: post the alert to Alertmanager's v2 API."""
+    base = url if url is not None else get_settings().alertmanager_url
     request = urllib.request.Request(
-        url, body, {"Content-Type": "application/json", "User-Agent": "labsense-pipeline"}
+        f"{base}/api/v2/alerts",
+        json.dumps(failure_alert(context)).encode(),
+        {"Content-Type": "application/json"},
     )
     urllib.request.urlopen(request, timeout=10).close()

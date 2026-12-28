@@ -41,6 +41,6 @@ The main challenge is telling a **broken sensor** (one sensor behaving different
 | Monitoring | Prometheus and Grafana | Standard stack for operational metrics (faults per sensor, prediction latency, consumer lag) and 3-layer SLI/SLO, error budget, and burn-rate tracking. |
 | Alert routing | Alertmanager | Taught in the course. Groups, deduplicates, and routes alerts from Prometheus rules to the alert webhook. |
 | Alert receiver | FastAPI | A small webhook endpoint that receives fault alerts and stores them for comparison with the truth log. |
-| Failure notifications | Discord webhook | Free and simple way to notify the team when a pipeline step fails. |
+| Failure notifications | Alertmanager | Already in the stack: a failed pipeline step raises an alert beside the sensor fault alerts. |
 | Deployment | Docker Compose | Starts the whole system from a clean state with a single command. |
 | CI/CD | GitLab CI, `ruff`, `pytest`, Trivy | Automates linting, unit tests, Docker image builds, and container vulnerability scanning on every push and Merge Request. |

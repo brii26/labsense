@@ -1,4 +1,4 @@
-"""A failed task posts one message to the webhook that names the task."""
+"""A failed task posts one alert to Alertmanager that names the task."""
 
 import json
 import threading
@@ -30,14 +30,13 @@ class NotifyTest(unittest.TestCase):
             "ds": "2004-03-21",
             "exception": ValueError("forced"),
         }
-        notify_failure(context, url=f"http://127.0.0.1:{server.server_port}/")
+        notify_failure(context, url=f"http://127.0.0.1:{server.server_port}")
         server.server_close()
         self.assertEqual(len(received), 1)
-        self.assertIn("`drift`", received[0]["content"])
-        self.assertIn("forced", received[0]["content"])
-
-    def test_no_url_sends_nothing(self):
-        notify_failure({}, url="")
+        labels = received[0][0]["labels"]
+        self.assertEqual(labels["alertname"], "PipelineTaskFailed")
+        self.assertEqual(labels["task"], "drift")
+        self.assertIn("forced", received[0][0]["annotations"]["error"])
 
 
 if __name__ == "__main__":
