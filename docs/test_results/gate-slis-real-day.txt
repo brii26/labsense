@@ -1,0 +1,11 @@
+Gate step on a real day, with the Pushgateway up (LABSENSE_PUSHGATEWAY=127.0.0.1:9094):
+
+  steps.gate('2004-03-21', splits, out)  ->  58425 rows passed
+
+Pushgateway after the step, job quality-gate (the demo batch gave 0.65 and 0.1857):
+
+  labsense_gate_completeness_ratio{job="quality-gate"} 0.881690379403794
+  labsense_gate_validity_ratio{job="quality-gate"}     0.8590648434053816
+
+The drift-check job also lists the gate gauges, at 0: they are registered in the same process.
+Dashboard queries and SLO rules must filter on job="quality-gate".

@@ -95,7 +95,7 @@ Open http://127.0.0.1:3001/d/labsense for the dashboard. Prometheus is at http:/
 uv run bentoml serve src.serving.service:Detector --port 3000
 ```
 
-Batch jobs (the quality gate and the drift check) send their metrics to the Pushgateway when you set `LABSENSE_PUSHGATEWAY=127.0.0.1:9094` before running them (`$env:LABSENSE_PUSHGATEWAY = "127.0.0.1:9094"` in PowerShell).
+Batch jobs (the quality gate and the drift check) send their metrics to the Pushgateway when you set `LABSENSE_PUSHGATEWAY=127.0.0.1:9094` before running them (`$env:LABSENSE_PUSHGATEWAY = "127.0.0.1:9094"` in PowerShell). Set it in the Airflow environment too, so the `gate` and `drift` steps of the daily pipeline push their SLIs.
 
 ### If you use Nix
 

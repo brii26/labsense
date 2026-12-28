@@ -12,7 +12,7 @@ from src.drift.gate import should_retrain
 from src.drift.report import day_lines, windows
 from src.drift.run_retrain import last_retrain_ts, retrain
 from src.features.windows import read_locations
-from src.quality.gate import route
+from src.quality.gate import export_slis, route
 from src.training.labels import read_lines, to_frame
 
 
@@ -31,7 +31,9 @@ def _target(out: Path, step: str, day: str, suffix: str) -> Path:
 def gate(day: str, splits: Path, out: Path) -> int:
     """Rows of the day that pass the quality gate."""
     _fail_if_forced("gate")
-    passed = route(to_frame(day_lines(splits / "stream.txt", day)))["pass"]
+    routed = route(to_frame(day_lines(splits / "stream.txt", day)))
+    export_slis(routed)
+    passed = routed["pass"]
     passed.to_parquet(_target(out, "gate", day, "parquet"), index=False)
     return len(passed)
 
