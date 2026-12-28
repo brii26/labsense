@@ -1,0 +1,2 @@
+case,variant,steady_state,outcome,stop_condition
+C05,+4.0 C on every sensor for 24 h (stream day 2004-03-21),not met: drift share already 0.56 without the shift (5 of 9 features past PSI 0.2) against below 0.30; flag rate 0.216 without the shift,met for detection: drift share 0.56 with the shift (temperature_mean PSI 0.86 to 3.87); fault flag rate did not rise (0.216 to 0.152); 2 of 10222 windows alert only with the shift; retrain and F1 gate not run live,not hit: no promotion happened (retrain not run) and no alert burst
