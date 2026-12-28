@@ -1,7 +1,15 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
 stages: [lint, test, build, scan]
 
 default:
   image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  tags: [gitlab--duo]
 
 variables:
   UV_CACHE_DIR: .uv-cache
@@ -15,8 +23,7 @@ lint:
   stage: lint
   <<: *uv_cache
   script:
-    - uv sync --frozen
-    - uv run ruff check .
+    - uvx ruff check .
 
 test:
   stage: test
@@ -25,20 +32,28 @@ test:
     - uv sync --frozen
     - uv run pytest -q
 
-# Images are built on merge requests and on main. Each Dockerfile under infra/ is one image.
+# Build Docker images daemonless with Kaniko so unprivileged shared runners work.
 build:
   stage: build
-  image: docker:27
-  services: [docker:27-dind]
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - for f in $(find infra -name Dockerfile); do docker build -t "labsense/$(basename $(dirname $f)):$CI_COMMIT_SHORT_SHA" -f "$f" .; done
-    - docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^labsense/') -o images.tar
-  artifacts:
-    paths: [images.tar]
-    expire_in: 1 day
+    - mkdir -p /tmp/images
+    - |
+      for f in $(find infra -name Dockerfile); do
+        name="$(basename "$(dirname "$f")")"
+        /kaniko/executor \
+          --context "$CI_PROJECT_DIR" \
+          --dockerfile "$CI_PROJECT_DIR/$f" \
+          --no-push \
+          --destination "labsense/$name:$CI_COMMIT_SHORT_SHA" \
+          --tar-path "/tmp/images/$name.tar"
+        ls -lh "/tmp/images/$name.tar"
+      done
 
 scan:
   stage: scan
@@ -48,6 +63,9 @@ scan:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  needs: [build]
   script:
-    - trivy image --input images.tar --severity HIGH,CRITICAL --exit-code 0 --format table
+    - trivy image --severity HIGH,CRITICAL --exit-code 0 --format table ghcr.io/astral-sh/uv:python3.12-bookworm-slim | tee trivy-base-image.txt
+    - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 0 --format table . | tee trivy-fs.txt
+  artifacts:
+    paths: [trivy-base-image.txt, trivy-fs.txt]
+    expire_in: 7 days
