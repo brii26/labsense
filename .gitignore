@@ -27,3 +27,4 @@ data/truth_log.jsonl
 data/splits/*.txt
 data/share/
 data/models/
+data/mlflow/

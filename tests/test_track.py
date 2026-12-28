@@ -1,0 +1,28 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import mlflow
+
+from src.training.track import EXPERIMENT, log_run, use_store
+from src.training.tune import FIRST
+from tests.test_tune import separable
+
+
+class TrackTest(unittest.TestCase):
+    def test_a_run_holds_params_features_data_versions_and_f1(self):
+        table = separable()
+        with tempfile.TemporaryDirectory() as d:
+            use_store(Path(d))
+            versions = {"train": "v-train", "validation": "v-valid", "canary": "v-canary"}
+            tables = {"train": table, "validation": table, "canary": table}
+            log_run("first", FIRST, tables, versions)
+            run = mlflow.search_runs(experiment_names=[EXPERIMENT], output_format="list")[0]
+        self.assertEqual(run.data.params["max_depth"], "4")
+        self.assertIn("temperature_mean", run.data.params["features"])
+        self.assertEqual(run.data.params["data_version_canary"], "v-canary")
+        self.assertEqual(run.data.metrics["f1_canary"], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

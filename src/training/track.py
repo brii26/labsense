@@ -1,0 +1,82 @@
+"""Log training runs to MLflow: hyperparameters, features, data versions and F1 per run."""
+
+import argparse
+import json
+from pathlib import Path
+
+import mlflow
+import mlflow.xgboost
+from sklearn.metrics import precision_score, recall_score
+
+from src.features.windows import nearest, read_locations
+from src.training.labels import read_lines
+from src.training.train import FEATURES, data_version, window_table
+from src.training.tune import FIRST, f1_at, fit
+
+EXPERIMENT = "labsense-anomaly"
+SEEDS = {"train": 7, "validation": 13, "canary": 11}
+
+
+def use_store(root: Path) -> None:
+    """A local SQLite store, so runs and the model registry live in one folder."""
+    root.mkdir(parents=True, exist_ok=True)
+    mlflow.set_tracking_uri(f"sqlite:///{(root / 'mlflow.db').resolve()}")
+    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
+        artifacts = (root / "artifacts").resolve().as_uri()
+        mlflow.create_experiment(EXPERIMENT, artifact_location=artifacts)
+    mlflow.set_experiment(EXPERIMENT)
+
+
+def log_run(name: str, params: dict, tables: dict, versions: dict) -> str:
+    """One training run: fit on train, score every split at the run's own threshold."""
+    with mlflow.start_run(run_name=name) as run:
+        mlflow.log_params(params)
+        mlflow.log_param("features", ",".join(FEATURES))
+        for split, version in versions.items():
+            mlflow.log_param(f"data_version_{split}", version)
+        model = fit(tables["train"], params)
+        for split, table in tables.items():
+            predicted = model.predict_proba(table[FEATURES])[:, 1] >= params["threshold"]
+            mlflow.log_metric(f"f1_{split}", f1_at(model, table, params["threshold"]))
+            mlflow.log_metric(f"precision_{split}", precision_score(table["label"], predicted))
+            mlflow.log_metric(f"recall_{split}", recall_score(table["label"], predicted))
+        mlflow.xgboost.log_model(model, name="model")
+        return run.info.run_id
+
+
+def show() -> None:
+    """Print each run back from the store, as its page would show it."""
+    for run in mlflow.search_runs(experiment_names=[EXPERIMENT], output_format="list"):
+        print(f"run {run.info.run_name} ({run.info.run_id[:8]})")
+        for key in sorted(run.data.params):
+            print(f"  param  {key} = {run.data.params[key]}")
+        for key in sorted(run.data.metrics):
+            print(f"  metric {key} = {run.data.metrics[key]:.4f}")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--splits", type=Path, default=Path("data/splits"))
+    p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
+    p.add_argument("--best", type=Path, default=Path("data/models/optuna.summary.json"))
+    p.add_argument("--store", type=Path, default=Path("data/mlflow"))
+    p.add_argument("--rows", type=int, default=100_000)
+    p.add_argument("--faults", type=int, default=40)
+    p.add_argument("--show", action="store_true", help="only print the runs already logged")
+    a = p.parse_args()
+    use_store(a.store)
+    if a.show:
+        show()
+        return
+    near = nearest(read_locations(a.locations))
+    lines = {name: read_lines(a.splits / f"{name}.txt", a.rows) for name in SEEDS}
+    tables = {n: window_table(lines[n], SEEDS[n], a.faults, near) for n in SEEDS}
+    versions = {n: data_version(lines[n]) for n in SEEDS}
+    tuned = json.loads(a.best.read_text())["best_params"]
+    for name, params in (("first", FIRST), ("tuned", tuned)):
+        run_id = log_run(name, params, tables, versions)
+        print(f"logged run {name}: {run_id}")
+
+
+if __name__ == "__main__":
+    main()
