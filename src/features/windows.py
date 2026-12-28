@@ -48,6 +48,21 @@ def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
+def add_temp_diff_nb(table: pd.DataFrame, neighbours: dict[int, list[int]]) -> pd.DataFrame:
+    """Add `temp_diff_nb`: window temperature minus the mean of the 5 nearest sensors' temperatures.
+
+    Neighbours without a reading in that window are left out of the mean; a window where none of
+    them has data gets NaN.
+    """
+    wide = table.pivot(index="window_start", columns="moteid", values="temperature_mean")
+    diff = pd.DataFrame(index=wide.index, columns=wide.columns, dtype=float)
+    for sensor in wide.columns:
+        near = [n for n in neighbours.get(int(sensor), []) if n in wide.columns]
+        diff[sensor] = wide[sensor] - wide[near].mean(axis=1) if near else np.nan
+    long = diff.stack(future_stack=True).rename("temp_diff_nb").reset_index()
+    return table.merge(long, on=["moteid", "window_start"], how="left")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--file", type=Path, default=Path("data/splits/stream.txt"))
