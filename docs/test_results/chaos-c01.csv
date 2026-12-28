@@ -1,0 +1,3 @@
+case,variant,steady_state,outcome,stop_condition
+C01,+5.0 C on sensor 48 for 90 min,not met: canary recall 0.65 mean against at least 0.80 (baseline run),partly met: is_fault true for 3 of 18 windows (first at 14:00); no alert on any other sensor; webhook delivery not run,not hit: no mass flagging and latency p95 9.7 ms
+C01,+1.5 C on sensor 48 for 90 min,not met: canary recall 0.65 mean against at least 0.80 (baseline run),sensitivity limit recorded: 0 of 18 windows flagged and 0 alerts on other sensors,not hit: no mass flagging and latency p95 9.7 ms
