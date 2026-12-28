@@ -19,7 +19,7 @@ def active(fault: Fault, line: str) -> bool:
     return fault.start <= t < fault.start + timedelta(minutes=fault.duration_minutes)
 
 
-IMPLEMENTED = {"offset", "silent"}
+IMPLEMENTED = {"offset", "silent", "drift", "shift_all"}
 
 
 def applied(line: str, faults: list[Fault]) -> list[Fault]:
@@ -30,11 +30,18 @@ def applied(line: str, faults: list[Fault]) -> list[Fault]:
 
 
 def inject(line: str, faults: list[Fault]) -> str:
-    """Return the row with every active `offset` applied. `silent` drops rows, see `silenced`."""
+    """Return the row with every active temperature fault applied. `silent` drops rows, see
+    `silenced`."""
     fields = line.split()
     for fault in applied(line, faults):
-        if fault.type == "offset":
-            fields[TEMP_FIELD] = f"{float(fields[TEMP_FIELD]) + fault.params['celsius']:.4f}"
+        delta = 0.0
+        if fault.type in ("offset", "shift_all"):
+            delta = fault.params["celsius"]
+        elif fault.type == "drift":
+            hours = (row_time(line) - fault.start).total_seconds() / 3600
+            delta = min(hours * fault.params["celsius_per_hour"], fault.params["max_celsius"])
+        if delta:
+            fields[TEMP_FIELD] = f"{float(fields[TEMP_FIELD]) + delta:.4f}"
     return " ".join(fields)
 
 
