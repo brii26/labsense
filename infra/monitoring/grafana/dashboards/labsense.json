@@ -1,0 +1,32 @@
+{
+  "uid": "labsense",
+  "title": "LabSense",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "bargauge",
+      "title": "Faults per sensor",
+      "gridPos": { "h": 28, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": { "calcs": ["lastNotNull"], "values": false }
+      },
+      "fieldConfig": { "defaults": { "min": 0, "decimals": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (moteid) (labsense_sensor_faults_total)",
+          "legendFormat": "sensor {{moteid}}",
+          "instant": true
+        }
+      ]
+    }
+  ]
+}
