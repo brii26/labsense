@@ -10,6 +10,8 @@ from pathlib import Path
 
 from airflow.sdk import dag, task
 
+from src.pipeline.notify import notify_failure
+
 DATA = Path("data")
 SPLITS = DATA / "splits"
 LOCATIONS = DATA / "raw" / "mote_locs.txt"
@@ -25,6 +27,7 @@ RETRAIN_ARGS = Namespace(
     start_date=datetime(2004, 3, 1),
     catchup=False,
     tags=["labsense"],
+    default_args={"on_failure_callback": notify_failure},
 )
 def labsense_pipeline():
     @task
