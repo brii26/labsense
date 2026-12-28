@@ -29,9 +29,25 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--rules", default="1-8", help="for example 1-4 or 5-8")
     p.add_argument("--route", action="store_true", help="route the batch and fill quarantine")
+    p.add_argument("--metrics", action="store_true", help="run the gate and scrape its metrics")
     a = p.parse_args()
     df = sample_batch()
     print(f"batch: {len(df)} rows (12 good, 8 with one known bad row per rule)")
+    if a.metrics:
+        import urllib.request
+
+        from prometheus_client import start_http_server
+
+        from src.quality.gate import export_slis, route
+
+        start_http_server(18999)
+        export_slis(route(df))
+        text = urllib.request.urlopen("http://localhost:18999/metrics").read().decode()
+        print("scrape of :18999/metrics:")
+        print("\n".join(x for x in text.splitlines() if x.startswith("labsense_gate_")))
+        print("hand count: validity = 13 passed / 20 rows = 0.65")
+        print("hand count: completeness = 13 cells with data / (5 sensors x 14 windows) = 0.185714")
+        return
     if not a.route:
         low, high = map(int, a.rules.split("-"))
         print(run_rules(df, range(low, high + 1)).to_string(index=False))

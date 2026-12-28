@@ -1,6 +1,6 @@
 import unittest
 
-from src.quality.gate import RULES, route, run_rules
+from src.quality.gate import RULES, export_slis, route, run_rules
 from src.quality.sample import sample_batch
 
 
@@ -17,6 +17,14 @@ class GateRulesTest(unittest.TestCase):
     def test_a_clean_batch_passes_every_rule(self):
         clean = sample_batch().iloc[:12]
         self.assertEqual(set(run_rules(clean, range(1, 9))["result"]), {"PASS"})
+
+
+class SliTest(unittest.TestCase):
+    def test_values_equal_the_hand_count(self):
+        # hand count: 13 of 20 rows pass; 5 sensors over 14 windows = 70 cells, 13 hold data
+        validity, completeness = export_slis(route(sample_batch()))
+        self.assertAlmostEqual(validity, 13 / 20)
+        self.assertAlmostEqual(completeness, 13 / 70)
 
 
 class RouteTest(unittest.TestCase):

@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import pandas as pd
+from prometheus_client import Gauge
 
 WINDOW = ("2004-02-28", "2004-04-05")
 COLUMNS = ["moteid", "timestamp", "epoch", "temperature", "humidity", "light", "voltage"]
@@ -65,6 +66,35 @@ def route(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         "quarantine": df[is_quarantined].assign(rule=quarantine_rule[is_quarantined]),
         "drop": df[is_dropped],
     }
+
+
+VALIDITY = Gauge("labsense_gate_validity_ratio", "Rows that passed the gate over rows received")
+COMPLETENESS = Gauge(
+    "labsense_gate_completeness_ratio",
+    "Sensor and 5-minute window cells with a passed row over all cells in the batch's span",
+)
+WINDOW_MINUTES = 5
+
+
+def export_slis(routed: dict[str, pd.DataFrame]) -> tuple[float, float]:
+    """Set and return (validity, completeness) for one gate run.
+
+    validity = passed rows / all rows. completeness = (sensor, 5-minute window) cells holding at
+    least one passed row / (sensors in passed rows x windows between their first and last row).
+    """
+    total = sum(len(part) for part in routed.values())
+    passed = routed["pass"]
+    validity = len(passed) / total if total else float("nan")
+    if passed.empty:
+        completeness = 0.0
+    else:
+        windows = pd.to_datetime(passed["timestamp"]).dt.floor(f"{WINDOW_MINUTES}min")
+        n_windows = int((windows.max() - windows.min()) / pd.Timedelta(minutes=WINDOW_MINUTES)) + 1
+        cells = len(set(zip(passed["moteid"], windows, strict=True)))
+        completeness = cells / (passed["moteid"].nunique() * n_windows)
+    VALIDITY.set(validity)
+    COMPLETENESS.set(completeness)
+    return validity, completeness
 
 
 def write_quarantine(db, rows: pd.DataFrame, partition_key: str) -> None:
