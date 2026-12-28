@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import pandas as pd
-from prometheus_client import Gauge
+from prometheus_client import CollectorRegistry, Gauge
 
 from src.metrics_push import push
 
@@ -70,10 +70,16 @@ def route(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     }
 
 
-VALIDITY = Gauge("labsense_gate_validity_ratio", "Rows that passed the gate over rows received")
+GATE_REGISTRY = CollectorRegistry()
+VALIDITY = Gauge(
+    "labsense_gate_validity_ratio",
+    "Rows that passed the gate over rows received",
+    registry=GATE_REGISTRY,
+)
 COMPLETENESS = Gauge(
     "labsense_gate_completeness_ratio",
     "Sensor and 5-minute window cells with a passed row over all cells in the batch's span",
+    registry=GATE_REGISTRY,
 )
 WINDOW_MINUTES = 5
 
@@ -97,7 +103,7 @@ def export_slis(routed: dict[str, pd.DataFrame]) -> tuple[float, float]:
         completeness = cells / (passed["moteid"].nunique() * n_windows)
     VALIDITY.set(validity)
     COMPLETENESS.set(completeness)
-    push("quality-gate")
+    push("quality-gate", registry=GATE_REGISTRY)
     return validity, completeness
 
 

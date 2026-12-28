@@ -8,12 +8,17 @@ from pathlib import Path
 import pandas as pd
 from evidently import Report
 from evidently.presets import DataDriftPreset
-from prometheus_client import Gauge
+from prometheus_client import CollectorRegistry, Gauge
 
 from src.metrics_push import push
 from src.training.train import FEATURES
 
-DRIFT_SHARE = Gauge("labsense_drift_share", "Share of features that drifted in the last check")
+DRIFT_REGISTRY = CollectorRegistry()
+DRIFT_SHARE = Gauge(
+    "labsense_drift_share",
+    "Share of features that drifted in the last check",
+    registry=DRIFT_REGISTRY,
+)
 
 
 @dataclass
@@ -84,7 +89,7 @@ def check_feature_drift(
         },
     )
     DRIFT_SHARE.set(share)
-    push("drift-check")
+    push("drift-check", registry=DRIFT_REGISTRY)
     if report_dir is not None:
         save_report(result, report_dir)
     return result
