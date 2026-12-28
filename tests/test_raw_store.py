@@ -86,7 +86,8 @@ class RawStoreTest(unittest.TestCase):
             worker.start()
             flowing = []
             for i in range(20):  # one message every 0.7 s, about 14 s of flow
-                key, value = to_message(ROWS[0])
+                # a new time each time, since a repeat of sensor and time is skipped
+                key, value = to_message(ROWS[0].replace("14:03:45.0", f"14:03:{i:02d}.0"))
                 send(topic, [(key, value)])
                 time.sleep(0.7)
                 a = age()

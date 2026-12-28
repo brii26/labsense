@@ -43,6 +43,15 @@ def event_time(payload: bytes, kafka_ms: int) -> datetime:
         return datetime.fromtimestamp(kafka_ms / 1000, UTC).replace(tzinfo=None)
 
 
+def reading_key(payload: bytes) -> tuple[int, str] | None:
+    """Sensor and time of a body, the same pair the quality gate treats as one reading."""
+    try:
+        body = json.loads(payload)
+        return int(body["moteid"]), str(body["timestamp"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class RawWriter:
     def __init__(self, root: Path):
         global _root
@@ -50,11 +59,21 @@ class RawWriter:
         _root = self.root
         self.buffer: list = []
         self.first_added = 0.0
+        # shortcut: the seen set lives in memory, so a restart forgets it; reload it from the store
+        # when replays across restarts matter
+        self.seen: set[tuple[int, str]] = set()
 
-    def add(self, msg) -> None:
+    def add(self, msg) -> bool:
+        """Buffer the message unless that sensor and time was stored already; True if kept."""
+        key = reading_key(msg.value() or b"")
+        if key is not None:
+            if key in self.seen:
+                return False
+            self.seen.add(key)
         if not self.buffer:
             self.first_added = time.monotonic()
         self.buffer.append(msg)
+        return True
 
     def due(self, max_seconds: float) -> bool:
         """True when the oldest buffered message has waited `max_seconds`."""

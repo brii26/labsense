@@ -34,8 +34,14 @@ def nearest(locations: pd.DataFrame, k: int = NEIGHBOURS) -> dict[int, list[int]
     }
 
 
+def unique(readings: pd.DataFrame) -> pd.DataFrame:
+    """Keep the first reading of each sensor and time, so a replayed batch changes nothing."""
+    return readings.drop_duplicates(["moteid", "timestamp"])
+
+
 def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
     """One row per sensor and 5-minute window of event time."""
+    clean = unique(clean)
     t = pd.to_datetime(clean["timestamp"])
     g = clean.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])
     out = g.agg(
@@ -50,6 +56,7 @@ def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
 
 def add_more_features(table: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFrame:
     """Add `temperature_std`, `temp_delta_prev`, `humidity_range` (formulas: docs/features.md)."""
+    readings = unique(readings)
     t = pd.to_datetime(readings["timestamp"])
     g = readings.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])
     extra = pd.DataFrame(
