@@ -1,0 +1,2 @@
+case,variant,steady_state,outcome,stop_condition
+C11,features step of day 2004-03-21 forced to fail then retried,not measured in the run: freshness and DAG success SLIs were not read; no Airflow scheduler ran,partly met: the failure notice is in Alertmanager (1 alert for task features) and the retry leaves the same files and rows as a run that never failed (10411 feature rows; 58425 gate rows); freshness recovery not shown and the retry was called directly not by Airflow,not hit: no old partition was damaged
