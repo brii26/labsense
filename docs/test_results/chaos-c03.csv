@@ -1,0 +1,2 @@
+case,variant,steady_state,outcome,stop_condition
+C03,+0.5 C/hour on sensor 45 from 14:00 for 10 h (cap +5.0 C),not met: drift share 0.556 against below 0.30 (baseline run); flag rate 0.004 in range,partly met: flagged in 2 of 120 windows; first alert at 23:10 (9.2 h in; +4.6 C) well after the natural p99 of 2.19 C (about hour 4.4) and far below the 50 C gate limit; 1 alert on 1 other sensor (5 without the drift),not hit: no mass flagging on other sensors
