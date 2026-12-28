@@ -88,3 +88,7 @@ def consume(
     if dlq:
         dlq.close()
     return results
+
+
+if __name__ == "__main__":
+    main()
