@@ -1,0 +1,105 @@
+"""Raw store through a real broker: time partitions, as-received rows, file-age metric."""
+
+import re
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+import uuid
+from pathlib import Path
+
+import pyarrow.parquet as pq
+from prometheus_client import start_http_server
+
+from src.ingestion.consumer import consume
+from src.ingestion.raw_store import RawWriter
+from src.streamer.publish import to_message
+from tests.test_dlq import SERVERS, new_topic, send
+from tests.test_kafka_order import broker_up
+
+ROWS = [
+    "2004-03-16 14:03:45.0 1 48 21.4 35.5 920 2.49",
+    "2004-03-16 14:59:59.0 2 48 21.5 35.5 920 2.49",
+    "2004-03-16 15:00:01.0 3 7 20.1 36.0 100 2.60",
+    "2004-03-17 00:10:00.0 4 7 19.9 36.2 90 2.61",
+    "2004-03-16 14:10:00.0 5 48 122.0 35.5 920 2.49",  # bad value: kept as is
+    "2004-03-16 14:11:00.0 6 48 21.4",  # short row: kept as is
+]
+
+
+def run(testcase: unittest.TestCase, raw_dir: Path) -> tuple[list[bytes], list]:
+    topic = new_topic(testcase, "raw-t")
+    sent = [to_message(r) for r in ROWS] + [("48", b"\xff\xfe garbage")]
+    send(topic, [(k, v.encode() if isinstance(v, str) else v) for k, v in sent])
+    # the first poll waits for the group join, which can take a few seconds
+    results = consume(SERVERS, topic, uuid.uuid4().hex, 6, raw=RawWriter(raw_dir))
+    return [v.encode() if isinstance(v, str) else v for _, v in sent], results
+
+
+@unittest.skipUnless(broker_up(SERVERS), "needs a Kafka broker")
+class RawStoreTest(unittest.TestCase):
+    def test_files_sit_under_date_and_hour_partitions_and_open_as_parquet(self):
+        with tempfile.TemporaryDirectory() as d:
+            run(self, Path(d))
+            files = sorted(Path(d).rglob("*.parquet"))
+            for f in files:
+                print(f.relative_to(d), f"({pq.read_table(f).num_rows} rows)")
+            parts = {str(f.parent.relative_to(d)) for f in files}
+        event_parts = {
+            "date=2004-03-16/hour=14",
+            "date=2004-03-16/hour=15",
+            "date=2004-03-17/hour=00",
+        }
+        # the garbage body has no event time, so it is filed under the time Kafka stored it
+        self.assertTrue(event_parts <= parts)
+        self.assertEqual(len(parts), 4)
+
+    def test_stored_rows_equal_consumed_messages_with_bad_values_intact(self):
+        with tempfile.TemporaryDirectory() as d:
+            sent, results = run(self, Path(d))
+            stored = [
+                row for f in Path(d).rglob("*.parquet") for row in pq.read_table(f).to_pylist()
+            ]
+        bodies = sorted(r["raw_payload"] for r in stored)
+        print(f"consumed {len(results)} messages, stored {len(stored)} rows")
+        kept = [b[:40] for b in bodies if b"122.0" in b or b"garbage" in b]
+        print("bad rows kept as received:", kept)
+        self.assertEqual((len(stored), bodies), (len(results), sorted(sent)))
+
+    def test_file_age_metric_is_near_zero_then_grows_during_a_pause(self):
+        port = 19000 + uuid.uuid4().int % 1000
+
+        def age() -> float:
+            text = urllib.request.urlopen(f"http://localhost:{port}/metrics").read().decode()
+            m = re.search(r"labsense_raw_newest_file_age_seconds ([0-9.e+-]+|NaN)", text)
+            return float(m[1])
+
+        start_http_server(port)
+        topic = new_topic(self, "raw-t")
+        with tempfile.TemporaryDirectory() as d:
+            worker = threading.Thread(
+                target=consume,
+                args=(SERVERS, topic, uuid.uuid4().hex, 4),
+                kwargs={"raw": RawWriter(Path(d))},
+            )
+            worker.start()
+            flowing = []
+            for i in range(20):  # one message every 0.7 s, about 14 s of flow
+                key, value = to_message(ROWS[0])
+                send(topic, [(key, value)])
+                time.sleep(0.7)
+                a = age()
+                if i >= 8 and a == a:  # skip the group join and the NaN before the first file
+                    flowing.append(a)
+            worker.join()
+            time.sleep(5)
+            paused = age()
+        print(f"file age while data flows: max {max(flowing):.1f} s over {len(flowing)} scrapes")
+        print(f"file age after a 5 s pause with no data: {paused:.1f} s")
+        self.assertLess(max(flowing), 3.5)
+        self.assertGreater(paused, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
