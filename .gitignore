@@ -12,6 +12,8 @@ build/
 
 # Environment
 .env
+.devenv/
+.devenv.flake.nix
 
 # Runtime data & local outputs
 data/raw/

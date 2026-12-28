@@ -15,6 +15,97 @@ The system monitors 54 environmental sensors from the [Intel Berkeley Research L
 
 The main challenge is telling a **broken sensor** (one sensor behaving differently from its neighbours) apart from a **room that actually changed** (all sensors shifting together, for example when the AC turns off). The system must also stay healthy under chaos tests such as malformed messages, duplicates, late or out-of-order messages, traffic spikes, and failed pipeline steps.
 
+## Installation
+
+Works on Linux, Windows and macOS. You need:
+
+- [Git](https://git-scm.com/downloads)
+- [Docker](https://docs.docker.com/get-started/get-docker/) (Docker Desktop on Windows and macOS, Docker Engine on Linux)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs Python 3.12 for you
+
+### 1. Code and Python packages
+
+Linux and macOS:
+
+```bash
+git clone https://gitlab-edu.itb.ac.id/if4054-2026-t2-13523097-13523126-13523142/labsense.git
+cd labsense
+uv sync --frozen
+uv run pytest
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://gitlab-edu.itb.ac.id/if4054-2026-t2-13523097-13523126-13523142/labsense.git
+cd labsense
+uv sync --frozen
+uv run pytest
+```
+
+### 2. Dataset
+
+Download `dataset.zip` and `splits.zip` from the links in the tech stack table below, and unzip them into `data/raw/` and `data/splits/`.
+
+### 3. Kafka, PostgreSQL and Alertmanager
+
+The same command on every system:
+
+```bash
+docker compose up -d
+```
+
+This starts PostgreSQL (port 5432), Kafka (port 19092, with the `readings` and `dlq` topics) and Alertmanager (port 9093).
+
+### 4. Prometheus, Pushgateway and Grafana
+
+These run as plain programs. Download the release for your system (the Windows builds are `.zip` files with `.exe` programs):
+
+| Program | Version | Download |
+|:---|:---|:---|
+| Prometheus | 3.x | https://prometheus.io/download/ |
+| Pushgateway | 1.11 | https://prometheus.io/download/#pushgateway |
+| Grafana OSS | 12.3 (Grafana 13 has no bundled Prometheus datasource) | https://grafana.com/grafana/download?edition=oss |
+
+Run each from the repository root, in its own terminal. Linux and macOS:
+
+```bash
+prometheus --config.file=infra/monitoring/prometheus.yml --storage.tsdb.path=data/prometheus --web.listen-address=127.0.0.1:9090
+pushgateway --web.listen-address=127.0.0.1:9094
+GF_PATHS_PROVISIONING=$PWD/infra/monitoring/grafana/provisioning GF_AUTH_ANONYMOUS_ENABLED=true \
+  GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer GF_SERVER_HTTP_PORT=3001 \
+  grafana server --homepath /path/to/grafana
+```
+
+Windows (PowerShell):
+
+```powershell
+prometheus.exe --config.file=infra/monitoring/prometheus.yml --storage.tsdb.path=data/prometheus --web.listen-address=127.0.0.1:9090
+pushgateway.exe --web.listen-address=127.0.0.1:9094
+$env:GF_PATHS_PROVISIONING = "$PWD\infra\monitoring\grafana\provisioning"
+$env:GF_AUTH_ANONYMOUS_ENABLED = "true"; $env:GF_AUTH_ANONYMOUS_ORG_ROLE = "Viewer"; $env:GF_SERVER_HTTP_PORT = "3001"
+grafana.exe server --homepath C:\path\to\grafana
+```
+
+Open http://127.0.0.1:3001/d/labsense for the dashboard. Prometheus is at http://127.0.0.1:9090.
+
+### 5. Prediction service and batch metrics
+
+```bash
+uv run bentoml serve src.serving.service:Detector --port 3000
+```
+
+Batch jobs (the quality gate and the drift check) send their metrics to the Pushgateway when you set `LABSENSE_PUSHGATEWAY=127.0.0.1:9094` before running them (`$env:LABSENSE_PUSHGATEWAY = "127.0.0.1:9094"` in PowerShell).
+
+### If you use Nix
+
+The repository has a `devenv.nix`, `devenv.yaml` and `devenv.lock` that provide every tool above (Python 3.12, uv, ruff, Kafka, PostgreSQL, Prometheus, Alertmanager, Pushgateway, Grafana 12), so you can skip the downloads in steps 1 and 4:
+
+```bash
+devenv shell
+devenv shell labsense-sync   # uv sync, the only step that downloads Python packages
+```
+
 ## Planned Tech Stack
 
 | Component | Technology | Justification |
