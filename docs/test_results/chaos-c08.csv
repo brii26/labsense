@@ -1,0 +1,2 @@
+case,variant,steady_state,outcome,stop_condition
+C08,the same 900 rows sent to Kafka twice,not measured in the run: completeness and uniqueness SLIs were not read during it,met: raw storage holds 900 rows for the 900 keys after the first send and still 900 after the replay; the window features with and without the duplicate are identical,not hit: no raw data lost and no duplicate reached the features
