@@ -93,6 +93,7 @@ def main() -> None:
     p.add_argument("--file", type=Path, default=Path("data/splits/stream.txt"))
     p.add_argument("--rows", type=int, default=200_000, help="read only the first rows of the file")
     p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
+    p.add_argument("--out", type=Path, help="write the window table as Parquet")
     a = p.parse_args()
     raw = read_readings(a.file, a.rows)
     routed = route(raw)
@@ -100,6 +101,9 @@ def main() -> None:
     dup = table.duplicated(["moteid", "window_start"]).sum()
     if a.locations.exists():
         table = add_temp_diff_nb(table, nearest(read_locations(a.locations)))
+    if a.out:
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        table.to_parquet(a.out, index=False)
     print(f"read {len(raw)} rows from {a.file}; {len(routed['pass'])} passed the gate")
     print(f"window table: {len(table)} rows, {table['moteid'].nunique()} sensors, "
           f"{table['window_start'].nunique()} windows, duplicate (sensor, window) rows: {dup}")

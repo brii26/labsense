@@ -28,3 +28,4 @@ data/splits/*.txt
 data/share/
 data/models/
 data/mlflow/
+data/feast/

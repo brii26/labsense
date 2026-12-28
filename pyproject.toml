@@ -17,6 +17,9 @@ dependencies = [
     "xgboost-cpu>=2.1.0",
     "optuna>=4.0.0",
     "mlflow>=3.0.0",
+    "feast>=0.47.0",
+    "bentoml>=1.4.0",
+    "apache-airflow>=3.0.0",
 ]
 
 [dependency-groups]
