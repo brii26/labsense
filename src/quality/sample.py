@@ -28,10 +28,31 @@ def sample_batch() -> pd.DataFrame:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--rules", default="1-8", help="for example 1-4 or 5-8")
-    low, high = map(int, p.parse_args().rules.split("-"))
+    p.add_argument("--route", action="store_true", help="route the batch and fill quarantine")
+    a = p.parse_args()
     df = sample_batch()
     print(f"batch: {len(df)} rows (12 good, 8 with one known bad row per rule)")
-    print(run_rules(df, range(low, high + 1)).to_string(index=False))
+    if not a.route:
+        low, high = map(int, a.rules.split("-"))
+        print(run_rules(df, range(low, high + 1)).to_string(index=False))
+        return
+    import psycopg
+
+    from src.config import get_settings
+    from src.quality.gate import route, write_quarantine
+
+    routed = route(df)
+    with psycopg.connect(get_settings().postgres_dsn, autocommit=True) as db:
+        db.execute("DELETE FROM quarantine WHERE partition_key = 'sample'")
+        write_quarantine(db, routed["quarantine"], "sample")
+        rows = db.execute(
+            "SELECT rule_name, moteid, event_time FROM quarantine"
+            " WHERE partition_key = 'sample' ORDER BY id"
+        ).fetchall()
+    print({name: len(part) for name, part in routed.items()})
+    print("quarantine table (partition_key='sample'):")
+    for r in rows:
+        print("  ", r)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,49 @@ RULES = [
 ]
 
 
+def route(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Split a batch into `pass`, `quarantine` (with its `rule`) and `drop`.
+
+    The first failed quarantine rule decides; a row that only repeats an earlier one is dropped.
+    Rules whose decision is `pass` never remove a row.
+    """
+    quarantine_rule = pd.Series(0, index=df.index)
+    for r in RULES:
+        if r.decision == "quarantine":
+            hit = r.fails(df) & (quarantine_rule == 0)
+            quarantine_rule[hit] = r.number
+    dropped = pd.Series(False, index=df.index)
+    for r in RULES:
+        if r.decision == "drop":
+            dropped |= r.fails(df)
+    is_quarantined = quarantine_rule > 0
+    is_dropped = dropped & ~is_quarantined
+    return {
+        "pass": df[~is_quarantined & ~is_dropped],
+        "quarantine": df[is_quarantined].assign(rule=quarantine_rule[is_quarantined]),
+        "drop": df[is_dropped],
+    }
+
+
+def write_quarantine(db, rows: pd.DataFrame, partition_key: str) -> None:
+    """Insert quarantined rows into the `quarantine` table with the rule name that caught them."""
+    names = {r.number: r.name for r in RULES}
+    for _, row in rows.iterrows():
+        payload = row.drop("rule").to_json(date_format="iso")
+        ts = pd.to_datetime(row["timestamp"], errors="coerce")
+        db.execute(
+            "INSERT INTO quarantine (partition_key, rule_name, moteid, event_time, raw_payload)"
+            " VALUES (%s, %s, %s, %s, %s::jsonb)",
+            (
+                partition_key,
+                names[int(row["rule"])],
+                int(row["moteid"]) if pd.notna(row["moteid"]) else None,
+                None if pd.isna(ts) else ts.to_pydatetime(),
+                payload,
+            ),
+        )
+
+
 def run_rules(df: pd.DataFrame, numbers: range | list[int]) -> pd.DataFrame:
     """One line per rule: rows that failed. Does not change the batch."""
     return pd.DataFrame(

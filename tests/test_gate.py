@@ -1,6 +1,6 @@
 import unittest
 
-from src.quality.gate import RULES, run_rules
+from src.quality.gate import RULES, route, run_rules
 from src.quality.sample import sample_batch
 
 
@@ -17,6 +17,20 @@ class GateRulesTest(unittest.TestCase):
     def test_a_clean_batch_passes_every_rule(self):
         clean = sample_batch().iloc[:12]
         self.assertEqual(set(run_rules(clean, range(1, 9))["result"]), {"PASS"})
+
+
+class RouteTest(unittest.TestCase):
+    def test_known_bad_rows_go_where_the_rules_say(self):
+        routed = route(sample_batch())
+        counts = {k: len(v) for k, v in routed.items()}
+        self.assertEqual(counts, {"pass": 13, "quarantine": 6, "drop": 1})
+        self.assertEqual(list(routed["quarantine"]["rule"]), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(len(routed["pass"]) + len(routed["quarantine"]) + len(routed["drop"]), 20)
+
+    def test_first_failed_quarantine_rule_wins(self):
+        df = sample_batch().iloc[:1].copy()
+        df["temperature"], df["humidity"] = 200.0, -1.0
+        self.assertEqual(list(route(df)["quarantine"]["rule"]), [3])
 
 
 if __name__ == "__main__":
