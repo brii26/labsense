@@ -1,0 +1,46 @@
+# Burn rate = (1 - SLI) / (1 - SLO). 1 means the budget is gone exactly at the end of the window.
+# Two windows: long (10 min, slo:sli:ratio) and short (1 min). An alert needs both, so a spike
+# that is already over does not page. Windows are shortened for the 60x replay.
+groups:
+  - name: slo-sli-short
+    interval: 5s
+    rules:
+      - record: slo:sli_short:ratio
+        labels: {slo: service_availability, layer: service}
+        expr: >
+          sum(increase(bentoml_service_request_duration_seconds_count{endpoint="/predict",http_response_code!~"5.."}[1m]))
+          / sum(increase(bentoml_service_request_duration_seconds_count{endpoint="/predict"}[1m]))
+      - record: slo:sli_short:ratio
+        labels: {slo: service_latency, layer: service}
+        expr: >
+          sum(increase(bentoml_service_request_duration_seconds_bucket{endpoint="/predict",le="0.2"}[1m]))
+          / sum(increase(bentoml_service_request_duration_seconds_count{endpoint="/predict"}[1m]))
+      - record: slo:sli_short:ratio
+        labels: {slo: dataops_freshness, layer: dataops}
+        expr: avg_over_time((labsense_raw_newest_file_age_seconds{job="ingestion-consumer"} < bool 300)[1m:5s])
+      - record: slo:sli_short:ratio
+        labels: {slo: dataops_completeness, layer: dataops}
+        expr: avg_over_time(labsense_gate_completeness_ratio{job="quality-gate"}[1m])
+      - record: slo:sli_short:ratio
+        labels: {slo: dataops_validity, layer: dataops}
+        expr: avg_over_time(labsense_gate_validity_ratio{job="quality-gate"}[1m])
+      - record: slo:sli_short:ratio
+        labels: {slo: mlops_drift_share, layer: mlops}
+        expr: avg_over_time((labsense_drift_share{job="drift-check"} < bool 0.3)[1m:5s])
+      - record: slo:sli_short:ratio
+        labels: {slo: mlops_flag_rate, layer: mlops}
+        expr: avg_over_time((slo:flag_rate:ratio1m <= bool 0.02)[1m:5s])
+
+  - name: slo-burn
+    interval: 5s
+    rules:
+      - record: slo:burn_rate:long
+        expr: (1 - slo:sli:ratio) / on(slo, layer) (1 - slo:target:ratio)
+      - record: slo:burn_rate:short
+        expr: (1 - slo:sli_short:ratio) / on(slo, layer) (1 - slo:target:ratio)
+      - alert: SLOFastBurn
+        expr: slo:burn_rate:long > 2 and slo:burn_rate:short > 2
+        for: 15s
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.layer }}: {{ $labels.slo }} burns its error budget too fast"
