@@ -1,0 +1,29 @@
+rule_files:
+  - slo_rules.yml
+  - slo_burn_rules.yml
+
+evaluation_interval: 5s
+
+tests:
+  # Samples every 5 s like the real scrape. 8 good requests per sample; from minute 10 on, 4 bad ones
+  # per sample join them (an accelerated burn). Before the burn nothing is active; afterwards
+  # SLOFastBurn fires for the availability SLO.
+  - interval: 5s
+    input_series:
+      - series: 'bentoml_service_request_duration_seconds_count{endpoint="/predict",http_response_code="200"}'
+        values: '0+8x300'
+      - series: 'bentoml_service_request_duration_seconds_count{endpoint="/predict",http_response_code="500"}'
+        values: '0x120 4+4x180'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SLOFastBurn
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SLOFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              layer: service
+              slo: service_availability
+            exp_annotations:
+              summary: "service: service_availability burns its error budget too fast"

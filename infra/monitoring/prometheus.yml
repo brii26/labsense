@@ -6,6 +6,7 @@ global:
 rule_files:
   - alert_rules.yml
   - slo_rules.yml
+  - slo_burn_rules.yml
 
 alerting:
   alertmanagers:
