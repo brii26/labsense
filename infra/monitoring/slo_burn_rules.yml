@@ -30,6 +30,9 @@ groups:
       - record: slo:sli_short:ratio
         labels: {slo: mlops_flag_rate, layer: mlops}
         expr: avg_over_time((slo:flag_rate:ratio1m <= bool 0.02)[1m:5s])
+      - record: slo:sli_short:ratio
+        labels: {slo: mlops_canary_probe, layer: mlops}
+        expr: avg_over_time((labsense_canary_probe_recall{job="canary-probe"} >= bool 0.8)[1m:5s])
 
   - name: slo-burn
     interval: 5s

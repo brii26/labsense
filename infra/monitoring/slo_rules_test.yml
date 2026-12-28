@@ -53,3 +53,27 @@ tests:
         exp_samples:
           - labels: 'slo:error_budget_remaining:ratio{layer="dataops",slo="dataops_freshness"}'
             value: 1
+
+  # canary recall 0.6 is under 0.8 for the whole window: the budget is gone
+  - interval: 1m
+    input_series:
+      - series: 'labsense_canary_probe_recall{job="canary-probe"}'
+        values: '0.6+0x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="mlops_canary_probe"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="mlops",slo="mlops_canary_probe"}'
+            value: 0
+
+  # canary recall 0.9 is above 0.8 for the whole window: full budget
+  - interval: 1m
+    input_series:
+      - series: 'labsense_canary_probe_recall{job="canary-probe"}'
+        values: '0.9+0x20'
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio{slo="mlops_canary_probe"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{layer="mlops",slo="mlops_canary_probe"}'
+            value: 1

@@ -45,7 +45,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Drift share: features that drifted",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
       "targets": [
@@ -56,7 +56,7 @@
       "id": 22,
       "type": "timeseries",
       "title": "Flag rate: windows flagged as a fault",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 }, "overrides": [] },
       "targets": [
@@ -65,6 +65,17 @@
           "expr": "sum(rate(labsense_sensor_faults_total[1m])) / sum(rate(labsense_windows_scored_total[1m]))",
           "legendFormat": "flag rate"
         }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Canary probe: known faults caught",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "labsense_canary_probe_recall{job=\"canary-probe\"}", "legendFormat": "canary recall" }
       ]
     },
     { "id": 30, "type": "row", "title": "Service SLI", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 }, "panels": [] },
