@@ -1,4 +1,4 @@
-"""Start the streamer, write a scenario file while it runs, check the fault shows up with one PID."""
+"""Start the streamer, write a scenario file while it runs, check the fault appears, one PID."""
 
 import subprocess
 import sys
@@ -32,6 +32,7 @@ def rows(lines: list[str]) -> list[list[str]]:
     return [x.split() for x in lines if not x.startswith("#")]
 
 
+@unittest.skipUnless(Path("data/raw/data_shared.txt").exists(), "needs the dataset in data/raw")
 class LiveInjectTest(unittest.TestCase):
     def test_fault_enters_a_running_stream(self):
         with tempfile.TemporaryDirectory() as d:
@@ -56,7 +57,7 @@ class LiveInjectTest(unittest.TestCase):
         print(f"rows inside 14:14-14:24: {len(shifted)}, all +3.0 C")
         print(f"rows outside: {len(same)}, all +0.0 C")
         first = next(i for i, x in enumerate(rows(live)) if x[1] >= "14:14")
-        for b, f in list(zip(rows(base), rows(live)))[first - 1 : first + 2]:
+        for b, f in list(zip(rows(base), rows(live), strict=True))[first - 1 : first + 2]:
             print(f"{f[1]}  baseline {b[4]}  live {f[4]}")
 
 

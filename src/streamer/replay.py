@@ -83,7 +83,8 @@ def main() -> None:
         return
     # rows are about 31 s apart; 20 s is a safe lower bound for how many rows the window needs
     rows = replay(a.path, a.sensor, int(a.wall_seconds * a.speed / 20) + 10, seed)
-    from src.streamer.inject import ScenarioWatcher, TruthLog, inject, pid_line  # imports this module
+    # imported here because inject imports this module
+    from src.streamer.inject import ScenarioWatcher, TruthLog, inject, pid_line
 
     watcher = ScenarioWatcher(a.scenario) if a.scenario else None
     truth = TruthLog(seed)

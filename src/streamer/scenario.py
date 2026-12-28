@@ -1,4 +1,4 @@
-"""Scenario file: a JSON list of faults the streamer injects. Format table: docs/scenario-format.md."""
+"""Scenario file: a JSON list of faults to inject. Format table: docs/scenario-format.md."""
 
 import json
 from dataclasses import dataclass, field
@@ -39,7 +39,8 @@ def parse_fault(raw: dict, index: int) -> Fault:
             raise ScenarioError(f"{where}: missing '{key}'")
     where = f"fault '{raw['id']}'"
     if raw["type"] not in FAULT_TYPES:
-        raise ScenarioError(f"{where}: unknown type '{raw['type']}', use one of {sorted(FAULT_TYPES)}")
+        valid = sorted(FAULT_TYPES)
+        raise ScenarioError(f"{where}: unknown type '{raw['type']}', use one of {valid}")
     sensor = raw["sensor"]
     if sensor != ALL_SENSORS and not (isinstance(sensor, int) and sensor > 0):
         raise ScenarioError(f"{where}: sensor must be a positive mote id or '{ALL_SENSORS}'")

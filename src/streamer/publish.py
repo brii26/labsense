@@ -15,7 +15,7 @@ def to_message(line: str) -> tuple[str | None, str]:
         "timestamp": f"{f[0]}T{f[1]}" if len(f) > 1 else None,
         "epoch": int(f[2]) if len(f) > 2 else None,
     }
-    for name, value in zip(FIELDS, f[4:8] + [None] * 4):
+    for name, value in zip(FIELDS, (f[4:8] + [None] * 4)[:4], strict=True):
         body[name] = float(value) if value is not None else None
     return (str(body["moteid"]) if body["moteid"] is not None else None), json.dumps(body)
 

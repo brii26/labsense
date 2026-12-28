@@ -46,10 +46,10 @@ class TruthLog:
 
     def observe(self, line: str, faults: list[Fault]) -> None:
         for f in applied(line, faults):
-            h = self.hits.setdefault(
-                f.id, {"first_row": row_time(line).isoformat(), "last_row": None, "rows": 0, "fault": f}
-            )
-            h["last_row"] = row_time(line).isoformat()
+            seen = row_time(line).isoformat()
+            new = {"first_row": seen, "last_row": None, "rows": 0, "fault": f}
+            h = self.hits.setdefault(f.id, new)
+            h["last_row"] = seen
             h["rows"] += 1
 
     def write(self, path: Path) -> None:

@@ -1,4 +1,4 @@
-"""Check a truth log against the stream it describes: python -m src.streamer.check_truth LOG BASE LIVE.
+"""Check a truth log against its stream: python -m src.streamer.check_truth LOG BASE LIVE.
 
 BASE is the stream of the same run without faults, LIVE the stream with faults. A fault line is OK
 when exactly the rows of its sensor inside [start, end) differ from BASE, by the logged offset.
