@@ -1,0 +1,6 @@
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+  # Grafana 12 still bundles the Prometheus datasource; the rolling nixpkgs ships Grafana 13 without it
+  nixpkgs-stable:
+    url: github:NixOS/nixpkgs/nixos-25.11
