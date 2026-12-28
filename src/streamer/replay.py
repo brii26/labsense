@@ -73,6 +73,7 @@ def main() -> None:
     p.add_argument("--path", type=Path, default=DEFAULT_PATH)
     p.add_argument("--speed", type=float, default=60.0, help="data seconds per wall second")
     p.add_argument("--wall-seconds", type=float, default=None, help="pace rows and stop after this")
+    p.add_argument("--scenario", type=Path, default=None, help="faults file, re-read while running")
     a = p.parse_args()
     seed = a.seed if a.seed is not None else secrets.randbits(32)
     if a.wall_seconds is None:
@@ -80,9 +81,18 @@ def main() -> None:
         return
     # rows are about 31 s apart; 20 s is a safe lower bound for how many rows the window needs
     rows = replay(a.path, a.sensor, int(a.wall_seconds * a.speed / 20) + 10, seed)
+    from src.streamer.inject import ScenarioWatcher, inject, pid_line  # inject imports this module
+
+    watcher = ScenarioWatcher(a.scenario) if a.scenario else None
+
+    def emit(line: str) -> None:
+        print(inject(line, watcher.faults()) if watcher else line, flush=True)
+
     print(rows[0])
-    data, wall, speedup = paced_run(rows[1:], a.speed, a.wall_seconds)
+    print(pid_line(), flush=True)
+    data, wall, speedup = paced_run(rows[1:], a.speed, a.wall_seconds, emit=emit)
     print(f"# data_span={data:.1f}s wall_span={wall:.1f}s speedup={speedup:.1f}x")
+    print(pid_line())
 
 
 if __name__ == "__main__":
