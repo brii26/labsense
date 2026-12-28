@@ -22,6 +22,7 @@ class DriftResult:
     psi: dict[str, float]
     ks_p: dict[str, float]
     drifted: list[str]
+    ks_drifted: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     reference_rows: int = 0
     current_rows: int = 0
@@ -45,8 +46,9 @@ def check_feature_drift(
     drift_share_threshold: float = 0.3,
     report_dir: Path | None = None,
 ) -> DriftResult:
-    """A feature drifts when its PSI is above `psi_threshold` or its KS p-value is below `ks_alpha`.
+    """A feature drifts when its PSI is above `psi_threshold`; the KS p-value is reported beside it.
 
+    KS does not decide: with thousands of windows its p-value is near 0 for every feature.
     The check as a whole drifts when the share of drifted features is above the threshold.
     A feature with fewer than two values on either side is skipped and named in `skipped`.
     """
@@ -61,7 +63,8 @@ def check_feature_drift(
     psi_snap = psi_run.run(current_df[usable], reference_df[usable])
     ks_snap = ks_run.run(current_df[usable], reference_df[usable])
     psi, ks_p = _per_column(psi_snap), _per_column(ks_snap)
-    drifted = [f for f in usable if psi[f] > psi_threshold or ks_p[f] < ks_alpha]
+    drifted = [f for f in usable if psi[f] > psi_threshold]
+    ks_drifted = [f for f in usable if ks_p[f] < ks_alpha]
     share = len(drifted) / len(usable)
     result = DriftResult(
         drift_share=share,
@@ -69,6 +72,7 @@ def check_feature_drift(
         psi=psi,
         ks_p=ks_p,
         drifted=drifted,
+        ks_drifted=ks_drifted,
         skipped=skipped,
         reference_rows=len(reference_df),
         current_rows=len(current_df),
