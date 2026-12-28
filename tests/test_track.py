@@ -19,7 +19,8 @@ class TrackTest(unittest.TestCase):
             log_run("first", FIRST, tables, versions)
             run = mlflow.search_runs(experiment_names=[EXPERIMENT], output_format="list")[0]
         self.assertEqual(run.data.params["max_depth"], "4")
-        self.assertIn("temperature_mean", run.data.params["features"])
+        self.assertIn("temp_diff_nb", run.data.params["features"])
+        self.assertNotIn("temperature_mean", run.data.params["features"])
         self.assertEqual(run.data.params["data_version_canary"], "v-canary")
         self.assertEqual(run.data.metrics["f1_canary"], 1.0)
 

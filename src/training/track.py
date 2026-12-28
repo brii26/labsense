@@ -10,7 +10,7 @@ from sklearn.metrics import precision_score, recall_score
 
 from src.features.windows import nearest, read_locations
 from src.training.labels import read_lines
-from src.training.train import FEATURES, data_version, window_table
+from src.training.train import MODEL_FEATURES, data_version, window_table
 from src.training.tune import FIRST, f1_at, fit
 
 EXPERIMENT = "labsense-anomaly"
@@ -31,12 +31,12 @@ def log_run(name: str, params: dict, tables: dict, versions: dict) -> str:
     """One training run: fit on train, score every split at the run's own threshold."""
     with mlflow.start_run(run_name=name) as run:
         mlflow.log_params(params)
-        mlflow.log_param("features", ",".join(FEATURES))
+        mlflow.log_param("features", ",".join(MODEL_FEATURES))
         for split, version in versions.items():
             mlflow.log_param(f"data_version_{split}", version)
         model = fit(tables["train"], params)
         for split, table in tables.items():
-            predicted = model.predict_proba(table[FEATURES])[:, 1] >= params["threshold"]
+            predicted = model.predict_proba(table[MODEL_FEATURES])[:, 1] >= params["threshold"]
             mlflow.log_metric(f"f1_{split}", f1_at(model, table, params["threshold"]))
             mlflow.log_metric(f"precision_{split}", precision_score(table["label"], predicted))
             mlflow.log_metric(f"recall_{split}", recall_score(table["label"], predicted))

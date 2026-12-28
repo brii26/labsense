@@ -11,7 +11,7 @@ from xgboost import XGBClassifier
 
 from src.features.windows import nearest, read_locations
 from src.training.labels import read_lines
-from src.training.train import FEATURES, window_table
+from src.training.train import MODEL_FEATURES, window_table
 
 FIRST = {  # the first model of the training step, so the comparison is like for like
     "n_estimators": 200,
@@ -38,11 +38,11 @@ def fit(train: pd.DataFrame, p: dict) -> XGBClassifier:
         n_jobs=2,
         random_state=0,
     )
-    return model.fit(train[FEATURES], train["label"])
+    return model.fit(train[MODEL_FEATURES], train["label"])
 
 
 def f1_at(model: XGBClassifier, table: pd.DataFrame, threshold: float) -> float:
-    predicted = model.predict_proba(table[FEATURES])[:, 1] >= threshold
+    predicted = model.predict_proba(table[MODEL_FEATURES])[:, 1] >= threshold
     return float(f1_score(table["label"], predicted))
 
 

@@ -7,9 +7,9 @@ from src.training.tune import FIRST, f1_at, fit
 
 
 def separable() -> pd.DataFrame:
-    """Faulty windows sit 5 degrees above the rest, so any sane model scores F1 1.0."""
-    rows = [{f: 0.0 for f in FEATURES} | {"temperature_mean": 20.0, "label": 0} for _ in range(60)]
-    rows += [{f: 0.0 for f in FEATURES} | {"temperature_mean": 25.0, "label": 1} for _ in range(20)]
+    """Faulty windows sit 5 degrees from their neighbours, so any sane model scores F1 1.0."""
+    rows = [{f: 0.0 for f in FEATURES} | {"temp_diff_nb": 0.5, "label": 0} for _ in range(60)]
+    rows += [{f: 0.0 for f in FEATURES} | {"temp_diff_nb": 5.0, "label": 1} for _ in range(20)]
     return pd.DataFrame(rows)
 
 
