@@ -33,10 +33,13 @@ def load_sensor_rows(path: Path, sensor: int) -> list[str]:
 
 
 def pick_start(n_rows: int, count: int, seed: int) -> int:
-    """Random start index so that `count` rows still fit."""
+    """Random start index leaving room for `count`, or random within first half if count >= rows."""
     if n_rows == 0:
         raise ValueError("sensor has no rows")
-    return random.Random(seed).randrange(max(n_rows - count, 0) + 1)
+    rng = random.Random(seed)
+    if count < n_rows:
+        return rng.randrange(n_rows - count + 1)
+    return rng.randrange(max(n_rows // 2, 1))
 
 
 def replay(path: Path, sensor: int | str, count: int, seed: int) -> list[str]:

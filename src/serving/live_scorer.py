@@ -73,14 +73,16 @@ class LiveScorer:
         self.webhook_url = webhook_url
         self.send_alerts = send_alerts
         self.scored_windows: set[tuple[int, pd.Timestamp]] = set()
+        self.scored_counts: dict[tuple[int, pd.Timestamp], int] = {}
 
     def step(self) -> dict:
-        """Build features from raw Parquet and score only windows not yet seen."""
+        """Build features from raw Parquet and score new or newly updated windows."""
         table = build_live_windows(self.raw_dir, self.locations)
         if table.empty:
             return {"windows_scored": 0, "alerts": [], "sent": 0, "model_version": None}
         keys = list(zip(table["moteid"].astype(int), table["window_start"], strict=True))
-        mask = [k not in self.scored_windows for k in keys]
+        counts = [int(n) for n in table["n_readings"]]
+        mask = [self.scored_counts.get(k) != n for k, n in zip(keys, counts, strict=True)]
         unseen = table.loc[mask].reset_index(drop=True)
         if unseen.empty:
             return {"windows_scored": 0, "alerts": [], "sent": 0, "model_version": None}
@@ -91,8 +93,9 @@ class LiveScorer:
             for al in alerts:
                 if post(self.webhook_url, al) in (200, 201):
                     sent += 1
-        for k in keys:
+        for k, n in zip(keys, counts, strict=True):
             self.scored_windows.add(k)
+            self.scored_counts[k] = n
         return {
             "windows_scored": len(unseen),
             "alerts": alerts,

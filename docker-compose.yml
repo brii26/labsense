@@ -370,7 +370,7 @@ services:
       - --seed
       - "${STREAMER_SEED:-42}"
       - --wall-seconds
-      - "3600"
+      - "${STREAMER_WALL_SECONDS:-600}"
       - --kafka
     restart: "no"
 
