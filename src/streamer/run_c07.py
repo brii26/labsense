@@ -9,6 +9,7 @@ from itertools import cycle
 from pathlib import Path
 
 import psycopg
+import pyarrow.parquet as pq
 
 from src.config import get_settings
 from src.streamer.publish import KafkaSink, to_message
@@ -38,35 +39,82 @@ def counts(metrics_url: str) -> dict[str, float]:
     }
 
 
+def metric_value(metrics_url: str, name: str) -> float:
+    text = urllib.request.urlopen(metrics_url).read().decode()
+    for line in text.splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[-1])
+    return 0.0
+
+
+def reconcile_raw(
+    raw_dir: Path, valid_epochs: set[int], deduped: int = 0
+) -> dict[str, int | float]:
+    """Count valid C07 messages present in raw Parquet by their unique run epoch."""
+    matched: set[int] = set()
+    for path in raw_dir.rglob("*.parquet"):
+        col = pq.read_table(path, columns=["raw_payload"]).column("raw_payload")
+        for payload in col.to_pylist():
+            try:
+                body = json.loads(payload)
+            except (ValueError, TypeError):
+                continue
+            epoch = body.get("epoch")
+            if epoch in valid_epochs:
+                matched.add(epoch)
+    expected = len(valid_epochs)
+    written = len(matched)
+    unexplained = max(0, expected - written - deduped)
+    ratio = (written / expected) if expected else 1.0
+    return {
+        "expected_valid": expected,
+        "written_valid": written,
+        "deduped": deduped,
+        "unexplained": unexplained,
+        "valid_ratio": ratio,
+    }
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--path", type=Path, default=Path("data/raw/data_shared.txt"))
     p.add_argument("--messages", type=int, default=900)
+    p.add_argument("--skip", type=int, default=0, help="rows to skip so repeated runs stay fresh")
     p.add_argument("--every", type=int, default=20, help="damage one message in this many")
     p.add_argument("--metrics", default="http://127.0.0.1:8000/metrics")
+    p.add_argument("--raw-dir", type=Path, default=None, help="verify >=95% valid rows in Parquet")
     a = p.parse_args()
     s = get_settings()
     rows = []
+    skipped = 0
     with open(a.path) as f:
         for line in f:
             if len(line.split()) == 8:
+                if skipped < a.skip:
+                    skipped += 1
+                    continue
                 rows.append(line.strip())
             if len(rows) == a.messages:
                 break
     before = counts(a.metrics)
+    before_dedup = metric_value(a.metrics, "labsense_raw_deduplicated_total")
     sink, kinds, damaged = (
         KafkaSink(s.kafka_bootstrap_servers, s.kafka_readings_topic),
         cycle(DEFECTS),
         {},
     )
+    valid_epochs: set[int] = set()
     for i, row in enumerate(rows):
         key, value = to_message(row)
-        body = json.loads(value) | {"epoch": 9_000_000 + i}
+        epoch = 9_000_000 + a.skip + i
+        body = json.loads(value) | {"epoch": epoch}
         value = json.dumps(body)
         if (i + 1) % a.every == 0:
             defect = next(kinds)
             value = damage(body, defect)
             damaged[value] = defect
+        else:
+            valid_epochs.add(epoch)
         sink.producer.produce(sink.topic, key=key, value=value)
         sink.producer.poll(0)
     sink.close()
@@ -91,9 +139,22 @@ def main() -> None:
     for defect in DEFECTS:
         got = [reasons[v] for v, d in damaged.items() if d == defect and v in reasons]
         print(f"  {defect}: {len(got)} in DLQ, e.g. {got[0] if got else '-'}")
-    ok = len(reasons) == want_bad and bad == want_bad and good >= want_good
+    raw_ok = True
+    if a.raw_dir is not None and a.raw_dir.exists():
+        time.sleep(2)
+        dedup_delta = int(
+            metric_value(a.metrics, "labsense_raw_deduplicated_total") - before_dedup
+        )
+        rec = reconcile_raw(a.raw_dir, valid_epochs, deduped=dedup_delta)
+        print(
+            f"raw Parquet reconciliation: {rec['written_valid']}/{rec['expected_valid']} valid "
+            f"({rec['valid_ratio']:.1%}), deduped={rec['deduped']}, "
+            f"unexplained={rec['unexplained']}"
+        )
+        raw_ok = rec["valid_ratio"] >= 0.95 and rec["unexplained"] == 0
+    ok = len(reasons) == want_bad and bad == want_bad and good >= want_good and raw_ok
     print(
-        "PASS: every damaged message is in the DLQ and the consumer kept running" if ok else "FAIL"
+        "PASS: every damaged message is in the DLQ and valid rows reconciled" if ok else "FAIL"
     )
     raise SystemExit(0 if ok else 1)
 

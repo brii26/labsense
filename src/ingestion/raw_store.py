@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from prometheus_client import Gauge
+from prometheus_client import Counter, Gauge
 
 SCHEMA = pa.schema(
     [
@@ -22,14 +22,20 @@ SCHEMA = pa.schema(
 )
 
 _root: Path | None = None
+_last_flush_time: float | None = None
 FILE_AGE = Gauge(
     "labsense_raw_newest_file_age_seconds", "Seconds since the newest raw Parquet file was written"
+)
+RAW_WRITTEN = Counter("labsense_raw_written_total", "Messages written to raw Parquet files")
+RAW_DEDUPED = Counter(
+    "labsense_raw_deduplicated_total", "Consumed messages skipped by raw store deduplication"
 )
 
 
 def _newest_file_age() -> float:
-    files = list(_root.rglob("*.parquet")) if _root else []
-    return time.time() - max(f.stat().st_mtime for f in files) if files else float("nan")
+    if _last_flush_time is None:
+        return float("nan")
+    return max(0.0, time.time() - _last_flush_time)
 
 
 FILE_AGE.set_function(_newest_file_age)
@@ -54,11 +60,15 @@ def reading_key(payload: bytes) -> tuple[int, str] | None:
 
 class RawWriter:
     def __init__(self, root: Path):
-        global _root
+        global _root, _last_flush_time
         self.root = Path(root)
         _root = self.root
+        _last_flush_time = None
+        self.last_flush_time: float | None = None
         self.buffer: list = []
         self.first_added = 0.0
+        self.written_count = 0
+        self.deduped_count = 0
         # shortcut: the seen set lives in memory, so a restart forgets it; reload it from the store
         # when replays across restarts matter
         self.seen: set[tuple[int, str]] = set()
@@ -68,6 +78,8 @@ class RawWriter:
         key = reading_key(msg.value() or b"")
         if key is not None:
             if key in self.seen:
+                self.deduped_count += 1
+                RAW_DEDUPED.inc()
                 return False
             self.seen.add(key)
         if not self.buffer:
@@ -75,12 +87,21 @@ class RawWriter:
         self.buffer.append(msg)
         return True
 
+    def stats(self) -> dict[str, int]:
+        """Exact message accounting for this writer session."""
+        return {
+            "written": self.written_count,
+            "deduped": self.deduped_count,
+            "buffered": len(self.buffer),
+        }
+
     def due(self, max_seconds: float) -> bool:
         """True when the oldest buffered message has waited `max_seconds`."""
         return bool(self.buffer) and time.monotonic() - self.first_added >= max_seconds
 
     def flush(self) -> list[Path]:
         """Write the buffered messages, one file per date/hour partition. Returns the new files."""
+        global _last_flush_time
         groups: dict[Path, list] = defaultdict(list)
         for msg in self.buffer:
             kafka_ms = msg.timestamp()[1]
@@ -103,5 +124,11 @@ class RawWriter:
             path = folder / f"part-{uuid.uuid4().hex[:12]}.parquet"
             pq.write_table(table, path)
             written.append(path)
+            self.written_count += len(items)
+            RAW_WRITTEN.inc(len(items))
         self.buffer = []
+        if written:
+            now = time.time()
+            self.last_flush_time = now
+            _last_flush_time = now
         return written
