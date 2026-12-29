@@ -1,0 +1,27 @@
+seed: 42
+
+natural_faults:
+  max_temperature: 60.0
+  min_voltage: 2.4
+
+synthetic_faults:
+  count: 40
+  durations_minutes: [20, 40, 60, 120]
+  offset_range_celsius: [3.0, 10.0]
+
+splits:
+  train:
+    start: "2004-02-28"
+    end: "2004-03-11"
+  validation:
+    start: "2004-03-12"
+    end: "2004-03-14"
+  holdout:
+    start: "2004-03-15"
+    end: "2004-03-17"
+  canary:
+    start: "2004-03-18"
+    end: "2004-03-19"
+  stream:
+    start: "2004-03-20"
+    end: "2004-03-23"
