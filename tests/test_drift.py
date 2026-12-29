@@ -7,7 +7,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.drift.detector import check_feature_drift
+from src.drift.detector import (
+    CURRENT_ROWS,
+    DRIFTED_FEATURES,
+    USABLE_FEATURES,
+    check_feature_drift,
+)
 from src.training.train import FEATURES
 
 
@@ -35,6 +40,9 @@ class DriftTest(unittest.TestCase):
         result = check_feature_drift(frame(1), frame(2, shift=4.0, features=["temperature_mean"]))
         self.assertEqual(result.drifted, ["temperature_mean"])
         self.assertFalse(result.is_drifted)
+        self.assertEqual(DRIFTED_FEATURES._value.get(), 1)
+        self.assertEqual(USABLE_FEATURES._value.get(), len(FEATURES))
+        self.assertEqual(CURRENT_ROWS._value.get(), 600)
 
     def test_an_empty_feature_is_skipped_and_named(self):
         current = frame(2)

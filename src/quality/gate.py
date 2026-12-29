@@ -81,6 +81,26 @@ COMPLETENESS = Gauge(
     "Sensor and 5-minute window cells with a passed row over all cells in the batch's span",
     registry=GATE_REGISTRY,
 )
+VALID_ROWS = Gauge(
+    "labsense_gate_valid_rows",
+    "Rows that passed the quality gate in the last run",
+    registry=GATE_REGISTRY,
+)
+TOTAL_ROWS = Gauge(
+    "labsense_gate_total_rows",
+    "Total rows evaluated by the quality gate in the last run",
+    registry=GATE_REGISTRY,
+)
+PRESENT_CELLS = Gauge(
+    "labsense_gate_present_cells",
+    "Sensor and 5-minute window cells with a passed row in the last run",
+    registry=GATE_REGISTRY,
+)
+EXPECTED_CELLS = Gauge(
+    "labsense_gate_expected_cells",
+    "Expected sensor and 5-minute window cells in the last run",
+    registry=GATE_REGISTRY,
+)
 WINDOW_MINUTES = 5
 
 
@@ -92,15 +112,23 @@ def export_slis(routed: dict[str, pd.DataFrame]) -> tuple[float, float]:
     """
     total = sum(len(part) for part in routed.values())
     passed = routed["pass"]
-    validity = len(passed) / total if total else float("nan")
+    valid_rows = len(passed)
+    validity = valid_rows / total if total else float("nan")
     if passed.empty:
+        cells = 0
+        expected_cells = 0
         completeness = 0.0
     else:
         times = pd.to_datetime(passed["timestamp"], format="mixed")
         windows = times.dt.floor(f"{WINDOW_MINUTES}min")
         n_windows = int((windows.max() - windows.min()) / pd.Timedelta(minutes=WINDOW_MINUTES)) + 1
         cells = len(set(zip(passed["moteid"], windows, strict=True)))
-        completeness = cells / (passed["moteid"].nunique() * n_windows)
+        expected_cells = int(passed["moteid"].nunique()) * n_windows
+        completeness = cells / expected_cells
+    VALID_ROWS.set(valid_rows)
+    TOTAL_ROWS.set(total)
+    PRESENT_CELLS.set(cells)
+    EXPECTED_CELLS.set(expected_cells)
     VALIDITY.set(validity)
     COMPLETENESS.set(completeness)
     push("quality-gate", registry=GATE_REGISTRY)

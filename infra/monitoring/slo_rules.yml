@@ -36,10 +36,16 @@ groups:
         expr: avg_over_time((labsense_raw_newest_file_age_seconds{job="ingestion-consumer"} < bool 300)[10m:5s])
       - record: slo:sli:ratio
         labels: {slo: dataops_completeness, layer: dataops}
-        expr: avg_over_time(labsense_gate_completeness_ratio{job="quality-gate"}[10m])
+        expr: >
+          (sum(sum_over_time(labsense_gate_present_cells{job="quality-gate"}[10m]))
+          / sum(sum_over_time(labsense_gate_expected_cells{job="quality-gate"}[10m])))
+          or avg(avg_over_time(labsense_gate_completeness_ratio{job="quality-gate"}[10m]))
       - record: slo:sli:ratio
         labels: {slo: dataops_validity, layer: dataops}
-        expr: avg_over_time(labsense_gate_validity_ratio{job="quality-gate"}[10m])
+        expr: >
+          (sum(sum_over_time(labsense_gate_valid_rows{job="quality-gate"}[10m]))
+          / sum(sum_over_time(labsense_gate_total_rows{job="quality-gate"}[10m])))
+          or avg(avg_over_time(labsense_gate_validity_ratio{job="quality-gate"}[10m]))
       # MLOps proxies: share of the window the proxy was in range
       - record: slo:sli:ratio
         labels: {slo: mlops_drift_share, layer: mlops}

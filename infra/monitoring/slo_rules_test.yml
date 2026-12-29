@@ -30,6 +30,22 @@ tests:
           - labels: 'slo:error_budget_remaining:ratio{layer="dataops",slo="dataops_validity"}'
             value: 0
 
+  # event-weighted validity: 900/1000 followed by 50/100 yields 950/1100 (0.8636), not 0.70
+  - interval: 1m
+    input_series:
+      - series: 'labsense_gate_valid_rows{job="quality-gate"}'
+        values: '900 50'
+      - series: 'labsense_gate_total_rows{job="quality-gate"}'
+        values: '1000 100'
+      - series: 'labsense_gate_validity_ratio{job="quality-gate"}'
+        values: '0.9 0.5'
+    promql_expr_test:
+      - expr: slo:sli:ratio{slo="dataops_validity"}
+        eval_time: 1m
+        exp_samples:
+          - labels: 'slo:sli:ratio{layer="dataops",slo="dataops_validity"}'
+            value: 0.8636363636363636
+
   # a drift share of 0.4 is above 0.3 for the whole window: the budget is gone, floored at 0
   - interval: 1m
     input_series:
