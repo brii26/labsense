@@ -66,5 +66,6 @@ def retrain_if_drifted(day: str, report: dict, args: Namespace) -> str:
     day_end = datetime.fromisoformat(day) + timedelta(days=1)
     go, why = should_retrain(result, last_retrain_ts(args.store), day_end)
     if go:
-        retrain(args, day_end)
+        recent = day_lines(args.splits / "stream.txt", day)
+        retrain(args, day_end, recent_lines=recent)
     return why
