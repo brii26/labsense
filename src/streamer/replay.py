@@ -10,6 +10,17 @@ from pathlib import Path
 DEFAULT_PATH = Path("data/raw/data_shared.txt")
 
 
+def load_all_rows(path: Path) -> list[str]:
+    """All raw rows with a sensor column, in file order (short rows stay intact)."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) >= 4:
+                rows.append(line.rstrip("\n"))
+    return rows
+
+
 def load_sensor_rows(path: Path, sensor: int) -> list[str]:
     """Raw lines of one sensor, in file order. Field 4 is the mote id."""
     rows = []
@@ -28,8 +39,8 @@ def pick_start(n_rows: int, count: int, seed: int) -> int:
     return random.Random(seed).randrange(max(n_rows - count, 0) + 1)
 
 
-def replay(path: Path, sensor: int, count: int, seed: int) -> list[str]:
-    rows = load_sensor_rows(path, sensor)
+def replay(path: Path, sensor: int | str, count: int, seed: int) -> list[str]:
+    rows = load_all_rows(path) if sensor == "all" else load_sensor_rows(path, int(sensor))
     start = pick_start(len(rows), count, seed)
     first = rows[start].split()
     header = f"# sensor={sensor} seed={seed} start_index={start} start_time={first[0]} {first[1]}"
@@ -65,9 +76,31 @@ def paced_run(rows, speed, wall_limit, emit=print, now=time.monotonic, sleep=tim
     return data, wall, data / wall
 
 
+def _parse_sensor(value: str) -> int | str:
+    if value == "all":
+        return "all"
+    sensor = int(value)
+    if sensor <= 0:
+        raise argparse.ArgumentTypeError("sensor must be a positive integer or 'all'")
+    return sensor
+
+
+def emit_line(line: str, faults, injector, truth, sink=None, printer=print) -> list[str]:
+    """Apply live faults (including silent drops and replays), log truth, and emit."""
+    emitted, fired = injector.apply(line, faults)
+    if fired:
+        truth.observe_fired(line, fired)
+    for out in emitted:
+        if sink:
+            sink.send(out)
+        if printer:
+            printer(out, flush=True)
+    return emitted
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--sensor", type=int, required=True)
+    p.add_argument("--sensor", type=_parse_sensor, default="all", help="sensor id or 'all'")
     p.add_argument("--rows", type=int, default=10)
     p.add_argument("--seed", type=int, default=None, help="default: a fresh random seed, logged")
     p.add_argument("--path", type=Path, default=DEFAULT_PATH)
@@ -81,12 +114,15 @@ def main() -> None:
     if a.wall_seconds is None:
         print("\n".join(replay(a.path, a.sensor, a.rows, seed)))
         return
-    # rows are about 31 s apart; 20 s is a safe lower bound for how many rows the window needs
-    rows = replay(a.path, a.sensor, int(a.wall_seconds * a.speed / 20) + 10, seed)
+    # Single sensor averages ~31 s between rows; all 54 sensors average ~0.6 s.
+    per_sec = 2.0 if a.sensor == "all" else 1 / 20
+    need = int(a.wall_seconds * a.speed * per_sec) + (500 if a.sensor == "all" else 10)
+    rows = replay(a.path, a.sensor, need, seed)
     # imported here because inject imports this module
-    from src.streamer.inject import ScenarioWatcher, TruthLog, inject, pid_line
+    from src.streamer.inject import LiveInjector, ScenarioWatcher, TruthLog, pid_line
 
     watcher = ScenarioWatcher(a.scenario) if a.scenario else None
+    injector = LiveInjector(seed=seed)
     truth = TruthLog(seed)
     sink = None
     if a.kafka:
@@ -98,11 +134,7 @@ def main() -> None:
 
     def emit(line: str) -> None:
         faults = watcher.faults() if watcher else []
-        truth.observe(line, faults)
-        out = inject(line, faults)
-        if sink:
-            sink.send(out)
-        print(out, flush=True)
+        emit_line(line, faults, injector, truth, sink=sink)
 
     print(rows[0])
     print(pid_line(), flush=True)

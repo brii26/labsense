@@ -1,16 +1,25 @@
 import json
 import unittest
+from datetime import UTC, datetime
 
+from src.ingestion.contract import parse
 from src.streamer.publish import to_message
 
 
 class MessageTest(unittest.TestCase):
     def test_key_is_the_sensor_id_and_matches_the_body(self):
-        key, value = to_message("2004-03-16 14:03:45.357532 50531 48 21.4192 35.5072 920 2.49546")
+        sent_at = datetime(2026, 12, 29, 0, 0, tzinfo=UTC)
+        key, value = to_message(
+            "2004-03-16 14:03:45.357532 50531 48 21.4192 35.5072 920 2.49546",
+            send_time=sent_at,
+        )
         body = json.loads(value)
         self.assertEqual((key, body["moteid"]), ("48", 48))
         self.assertEqual(body["temperature"], 21.4192)
         self.assertEqual(body["timestamp"], "2004-03-16T14:03:45.357532")
+        self.assertEqual(body["send_time"], sent_at.isoformat())
+        parsed = parse(value)
+        self.assertEqual(parsed.send_time, sent_at)
 
     def test_short_row_has_nulls_not_a_crash(self):
         key, value = to_message("2004-03-16 14:03:45.357532 50531 48 21.4192")

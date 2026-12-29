@@ -15,6 +15,7 @@ class Reading(BaseModel):
     humidity: float = Field(ge=0, le=100)  # percent
     light: float = Field(ge=0)  # lux
     voltage: float = Field(ge=0, le=3.5)  # volts
+    send_time: datetime | None = None  # UTC send time added by the live streamer
 
 
 def error_reason(exc: ValidationError) -> str:
