@@ -110,6 +110,10 @@ devenv shell labsense-sync   # uv sync, the only step that downloads Python pack
 
 Each component has an Architecture Decision Record (in Indonesian) with the choice, alternatives, rationale and consequences: [docs/adr/README.md](docs/adr/README.md). The table below is the original plan; where the two differ, the ADRs describe what is implemented.
 
+## Report
+
+The final report (in Indonesian): [docs/laporan.md](docs/laporan.md).
+
 ## Planned Tech Stack
 
 | Component | Technology | Justification |
