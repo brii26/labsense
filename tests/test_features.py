@@ -2,7 +2,14 @@ import unittest
 
 import pandas as pd
 
-from src.features.windows import add_more_features, add_temp_diff_nb, aggregate, nearest
+from src.features.windows import (
+    add_more_features,
+    add_temp_diff_nb,
+    aggregate,
+    apply_sensor_baselines,
+    fit_sensor_baselines,
+    nearest,
+)
 from src.quality.gate import COLUMNS
 
 
@@ -32,6 +39,58 @@ class NeighbourTest(unittest.TestCase):
                 (2, "2004-03-16 14:01:00", 1, 21.0, 35.0, 900.0, 2.6)]
         out = add_temp_diff_nb(aggregate(pd.DataFrame(rows, columns=COLUMNS)), nearest(locations()))
         self.assertAlmostEqual(out.set_index("moteid").loc[1, "temp_diff_nb"], 4.0)
+
+    def test_median_ignores_single_broken_neighbour(self):
+        # Neighbour 6 spikes to 55.0 C; median of (20, 21, 22, 23, 55) stays 22.0
+        temps = {1: 22.0, 2: 20.0, 3: 21.0, 4: 22.0, 5: 23.0, 6: 55.0, 7: 22.0}
+        rows = [(s, "2004-03-16 14:01:00", 1, t, 35.0, 900.0, 2.6) for s, t in temps.items()]
+        out = add_temp_diff_nb(aggregate(pd.DataFrame(rows, columns=COLUMNS)), nearest(locations()))
+        self.assertAlmostEqual(out.set_index("moteid").loc[1, "temp_diff_nb"], 0.0)
+
+    def test_sensor_baseline_centers_warm_spot_without_hiding_real_faults(self):
+        # Sensor 1 sits in a naturally +4.0 C warmer microclimate during training and holdout
+        near = nearest(locations())
+        train_rows = [
+            (s, f"2004-03-01 12:{m:02d}:00", m, 24.0 if s == 1 else 20.0, 35.0, 900.0, 2.6)
+            for m in (0, 5, 10)
+            for s in range(1, 7)
+        ]
+        train_table = add_temp_diff_nb(aggregate(pd.DataFrame(train_rows, columns=COLUMNS)), near)
+        baselines = fit_sensor_baselines(train_table)
+        self.assertAlmostEqual(baselines[1], 4.0)
+
+        # Clean holdout with same +4.0 C warm spot centers back to 0.0
+        holdout_rows = [
+            (s, f"2004-03-16 14:{m:02d}:00", m, 24.0 if s == 1 else 20.0, 35.0, 900.0, 2.6)
+            for m in (0, 5)
+            for s in range(1, 7)
+        ]
+        clean_holdout = add_temp_diff_nb(
+            aggregate(pd.DataFrame(holdout_rows, columns=COLUMNS)), near, sensor_baselines=baselines
+        )
+        s1_clean = clean_holdout[clean_holdout["moteid"] == 1]["temp_diff_nb"]
+        self.assertTrue((s1_clean.abs() < 1e-9).all())
+
+        # Room-wide +4.0 C shift (C05) stays centered at 0.0
+        shifted_rows = [
+            (s, "2004-03-16 14:00:00", 1, 28.0 if s == 1 else 24.0, 35.0, 900.0, 2.6)
+            for s in range(1, 7)
+        ]
+        c05 = apply_sensor_baselines(
+            add_temp_diff_nb(aggregate(pd.DataFrame(shifted_rows, columns=COLUMNS)), near),
+            baselines,
+        )
+        self.assertAlmostEqual(c05.set_index("moteid").loc[1, "temp_diff_nb"], 0.0)
+
+        # Real +5.0 C fault on top of the warm spot still reads +5.0 C
+        fault_rows = [
+            (s, "2004-03-16 14:00:00", 1, 29.0 if s == 1 else 20.0, 35.0, 900.0, 2.6)
+            for s in range(1, 7)
+        ]
+        faulted = add_temp_diff_nb(
+            aggregate(pd.DataFrame(fault_rows, columns=COLUMNS)), near, sensor_baselines=baselines
+        )
+        self.assertAlmostEqual(faulted.set_index("moteid").loc[1, "temp_diff_nb"], 5.0)
 
 
 class MoreFeaturesTest(unittest.TestCase):

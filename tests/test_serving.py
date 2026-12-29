@@ -67,14 +67,23 @@ class ServingTest(unittest.TestCase):
                     serving_service.FAULT_SCORE.labels(moteid="12")._value.get(), s12
                 )
 
-                # Promote v2 with different threshold and reload without restarting Detector
-                v2 = register(log_run("v2", FIRST | {"threshold": 0.6}, tables, VERSIONS))
+                # Promote v2 with threshold and sensor baselines and reload without restart
+                v2 = register(
+                    log_run(
+                        "v2",
+                        FIRST | {"threshold": 0.6},
+                        tables,
+                        VERSIONS,
+                        sensor_baselines={25: 3.5},
+                    )
+                )
                 promote(v2)
                 reloaded = det.reload_model()
                 self.assertTrue(reloaded["reloaded"])
                 self.assertEqual(reloaded["model_version"], v2)
                 self.assertEqual(reloaded["threshold"], 0.6)
                 self.assertEqual(det.info()["model_version"], v2)
+                self.assertEqual(det.info()["sensor_baselines"], {"25": 3.5})
             finally:
                 if old_env is None:
                     os.environ.pop("LABSENSE_MLFLOW_STORE", None)

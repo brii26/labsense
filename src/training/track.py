@@ -8,9 +8,9 @@ import mlflow
 import mlflow.xgboost
 from sklearn.metrics import precision_score, recall_score
 
-from src.features.windows import nearest, read_locations
+from src.features.windows import fit_sensor_baselines, nearest, read_locations
 from src.training.labels import read_lines
-from src.training.train import MODEL_FEATURES, data_version, window_table
+from src.training.train import MODEL_FEATURES, clean_window_table, data_version, window_table
 from src.training.tune import FIRST, f1_at, fit
 
 EXPERIMENT = "labsense-anomaly"
@@ -27,19 +27,34 @@ def use_store(root: Path) -> None:
     mlflow.set_experiment(EXPERIMENT)
 
 
-def log_run(name: str, params: dict, tables: dict, versions: dict) -> str:
+def log_run(
+    name: str,
+    params: dict,
+    tables: dict,
+    versions: dict,
+    sensor_baselines: dict[int, float] | None = None,
+) -> str:
     """One training run: fit on train, score every split at the run's own threshold."""
     with mlflow.start_run(run_name=name) as run:
         mlflow.log_params(params)
         mlflow.log_param("features", ",".join(MODEL_FEATURES))
         for split, version in versions.items():
             mlflow.log_param(f"data_version_{split}", version)
+        if sensor_baselines:
+            mlflow.log_dict(
+                {str(k): v for k, v in sorted(sensor_baselines.items())},
+                "sensor_baselines.json",
+            )
         model = fit(tables["train"], params)
         for split, table in tables.items():
             predicted = model.predict_proba(table[MODEL_FEATURES])[:, 1] >= params["threshold"]
             mlflow.log_metric(f"f1_{split}", f1_at(model, table, params["threshold"]))
-            mlflow.log_metric(f"precision_{split}", precision_score(table["label"], predicted))
-            mlflow.log_metric(f"recall_{split}", recall_score(table["label"], predicted))
+            mlflow.log_metric(
+                f"precision_{split}", precision_score(table["label"], predicted, zero_division=0)
+            )
+            mlflow.log_metric(
+                f"recall_{split}", recall_score(table["label"], predicted, zero_division=0)
+            )
         mlflow.xgboost.log_model(model, name="model")
         return run.info.run_id
 
@@ -70,11 +85,15 @@ def main() -> None:
         return
     near = nearest(read_locations(a.locations))
     lines = {name: read_lines(a.splits / f"{name}.txt", a.rows) for name in SEEDS}
-    tables = {n: window_table(lines[n], SEEDS[n], a.faults, near) for n in SEEDS}
+    baselines = fit_sensor_baselines(clean_window_table(lines["train"], near))
+    tables = {
+        n: window_table(lines[n], SEEDS[n], a.faults, near, sensor_baselines=baselines)
+        for n in SEEDS
+    }
     versions = {n: data_version(lines[n]) for n in SEEDS}
     tuned = json.loads(a.best.read_text())["best_params"]
     for name, params in (("first", FIRST), ("tuned", tuned)):
-        run_id = log_run(name, params, tables, versions)
+        run_id = log_run(name, params, tables, versions, sensor_baselines=baselines)
         print(f"logged run {name}: {run_id}")
 
 

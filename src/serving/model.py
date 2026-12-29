@@ -9,6 +9,17 @@ from xgboost import XGBClassifier
 from src.training.registry import NAME
 
 
+def load_sensor_baselines(version: int) -> dict[int, float]:
+    """Load training-fitted per-sensor baselines logged with a model version, or {} if absent."""
+    client = MlflowClient()
+    run_id = client.get_model_version(NAME, str(version)).run_id
+    try:
+        raw = mlflow.artifacts.load_dict(f"runs:/{run_id}/sensor_baselines.json")
+    except Exception:
+        return {}
+    return {int(k): float(v) for k, v in raw.items()}
+
+
 def load_production() -> tuple[XGBClassifier, int, float]:
     """The model behind the `production` alias, its registry version and its decision threshold."""
     client = MlflowClient()

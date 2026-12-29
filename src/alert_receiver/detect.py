@@ -6,6 +6,7 @@ import urllib.request
 import pandas as pd
 
 from src.alert_receiver.payload import Alert, Deviation, Location, alert_id
+from src.features.windows import apply_sensor_baselines
 from src.serving.client import call
 from src.training.train import FEATURES
 
@@ -39,9 +40,13 @@ def build_alerts(
     table: pd.DataFrame, base: str, locations: pd.DataFrame
 ) -> tuple[list[Alert], int]:
     """Score every window with the running service; one Alert per window flagged as a fault."""
+    info = json.loads(call(base, "/info", {}))
+    raw_baselines = info.get("sensor_baselines") or {}
+    if raw_baselines:
+        baselines = {int(k): float(v) for k, v in raw_baselines.items()}
+        table = apply_sensor_baselines(table, baselines)
     rows = records(table)
     answers = json.loads(call(base, "/predict", {"windows": rows}))
-    info = json.loads(call(base, "/info", {}))
     alerts = []
     for window, row, answer in zip(table.to_dict("records"), rows, answers, strict=True):
         if not answer["is_fault"]:

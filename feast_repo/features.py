@@ -31,6 +31,7 @@ window_features = FeatureView(
         Field(name="humidity_range", dtype=Float64),
         Field(name="temp_delta_prev", dtype=Float64),
         Field(name="temp_diff_nb", dtype=Float64),
+        Field(name="temp_diff_nb_trend", dtype=Float64),
     ],
     source=windows,
 )

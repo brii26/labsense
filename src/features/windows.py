@@ -1,6 +1,7 @@
 """5-minute window features per sensor, built from readings that passed the quality gate."""
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -73,19 +74,65 @@ def add_more_features(table: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFra
     return out.reset_index(drop=True)
 
 
-def add_temp_diff_nb(table: pd.DataFrame, neighbours: dict[int, list[int]]) -> pd.DataFrame:
-    """Add `temp_diff_nb`: window temperature minus the mean of the 5 nearest sensors' temperatures.
+def fit_sensor_baselines(table: pd.DataFrame) -> dict[int, float]:
+    """Per-sensor median `temp_diff_nb` on clean training windows (zero future leakage)."""
+    if table.empty or "temp_diff_nb" not in table.columns:
+        return {}
+    medians = table.groupby("moteid")["temp_diff_nb"].median().dropna()
+    return {int(mote): float(val) for mote, val in medians.items()}
 
-    Neighbours without a reading in that window are left out of the mean; a window where none of
-    them has data gets NaN.
+
+def apply_sensor_baselines(
+    table: pd.DataFrame, sensor_baselines: dict[int, float] | None
+) -> pd.DataFrame:
+    """Center `temp_diff_nb` by each sensor's training baseline so warm/dry spots stay near 0."""
+    if not sensor_baselines or table.empty or "temp_diff_nb" not in table.columns:
+        return table
+    out = table.copy()
+    offset = out["moteid"].map(sensor_baselines).fillna(0.0)
+    out["temp_diff_nb"] = out["temp_diff_nb"] - offset
+    return out
+
+
+def save_sensor_baselines(baselines: dict[int, float], path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({str(k): v for k, v in sorted(baselines.items())}, indent=2) + "\n")
+    return path
+
+
+def load_sensor_baselines(path: Path) -> dict[int, float]:
+    if not path.exists():
+        return {}
+    raw = json.loads(path.read_text())
+    return {int(k): float(v) for k, v in raw.items()}
+
+
+def add_temp_diff_nb(
+    table: pd.DataFrame,
+    neighbours: dict[int, list[int]],
+    sensor_baselines: dict[int, float] | None = None,
+) -> pd.DataFrame:
+    """Add `temp_diff_nb` (against the median of the 5 nearest sensors) and `temp_diff_nb_trend`.
+
+    Neighbours without a reading in that window are left out of the median; a window where none of
+    them has data gets NaN. Optional `sensor_baselines` (fitted on training data only) centers
+    per-sensor microclimate offsets. `temp_diff_nb_trend` compares the current window against the
+    mean of the sensor's previous 6 windows (strictly past-only, point-in-time safe).
     """
     wide = table.pivot(index="window_start", columns="moteid", values="temperature_mean")
     diff = pd.DataFrame(index=wide.index, columns=wide.columns, dtype=float)
     for sensor in wide.columns:
         near = [n for n in neighbours.get(int(sensor), []) if n in wide.columns]
-        diff[sensor] = wide[sensor] - wide[near].mean(axis=1) if near else np.nan
+        diff[sensor] = wide[sensor] - wide[near].median(axis=1) if near else np.nan
     long = diff.stack(future_stack=True).rename("temp_diff_nb").reset_index()
-    return table.merge(long, on=["moteid", "window_start"], how="left")
+    out = table.merge(long, on=["moteid", "window_start"], how="left")
+    out = apply_sensor_baselines(out, sensor_baselines)
+    out = out.sort_values(["moteid", "window_start"]).reset_index(drop=True)
+    prev_roll = out.groupby("moteid")["temp_diff_nb"].transform(
+        lambda s: s.shift(1).rolling(6, min_periods=1).mean()
+    )
+    out["temp_diff_nb_trend"] = out["temp_diff_nb"] - prev_roll
+    return out
 
 
 def main() -> None:
