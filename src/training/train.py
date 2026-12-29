@@ -14,6 +14,7 @@ from src.features.windows import (
     add_more_features,
     add_temp_diff_nb,
     aggregate,
+    fit_sensor_baselines,
     nearest,
     read_locations,
 )
@@ -30,6 +31,7 @@ FEATURES = [
     "humidity_range",
     "temp_delta_prev",
     "temp_diff_nb",
+    "temp_diff_nb_trend",
 ]
 
 # What the model reads: only values relative to the sensor's own window and its neighbours, so a
@@ -40,10 +42,24 @@ MODEL_FEATURES = [
     "humidity_range",
     "temp_delta_prev",
     "temp_diff_nb",
+    "temp_diff_nb_trend",
 ]
 
 
-def window_table(lines: list[str], seed: int, faults: int, neighbours: dict) -> pd.DataFrame:
+def clean_window_table(lines: list[str], neighbours: dict) -> pd.DataFrame:
+    """Window features on clean gated rows with no injected faults (used to fit baselines)."""
+    clean = route(to_frame(lines))["pass"]
+    table = add_more_features(aggregate(clean), clean)
+    return add_temp_diff_nb(table, neighbours)
+
+
+def window_table(
+    lines: list[str],
+    seed: int,
+    faults: int,
+    neighbours: dict,
+    sensor_baselines: dict[int, float] | None = None,
+) -> pd.DataFrame:
     """Window features with a `label` that is 1 when any row of the window lies in a fault.
 
     Natural faults are left to the quality gate: only rows that pass it are used, so the label
@@ -56,7 +72,7 @@ def window_table(lines: list[str], seed: int, faults: int, neighbours: dict) -> 
     t = pd.to_datetime(rows["timestamp"], format="mixed").dt.floor(WINDOW)
     label = rows.assign(window_start=t).groupby(["moteid", "window_start"])["label"].max()
     table = table.merge(label.reset_index(), on=["moteid", "window_start"])
-    return add_temp_diff_nb(table, neighbours)
+    return add_temp_diff_nb(table, neighbours, sensor_baselines=sensor_baselines)
 
 
 def data_version(lines: list[str]) -> str:
@@ -77,8 +93,9 @@ def main() -> None:
     near = nearest(read_locations(a.locations))
     train_lines = read_lines(a.train, a.rows)
     canary_lines = read_lines(a.canary, a.rows)
-    train = window_table(train_lines, a.train_seed, a.faults, near)
-    canary = window_table(canary_lines, a.canary_seed, a.faults, near)
+    baselines = fit_sensor_baselines(clean_window_table(train_lines, near))
+    train = window_table(train_lines, a.train_seed, a.faults, near, sensor_baselines=baselines)
+    canary = window_table(canary_lines, a.canary_seed, a.faults, near, sensor_baselines=baselines)
     positives = int(train["label"].sum())
     model = XGBClassifier(
         n_estimators=200,

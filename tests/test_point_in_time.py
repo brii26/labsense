@@ -3,6 +3,7 @@ import unittest
 import pandas as pd
 
 from src.features.pit import build, future_dependence
+from src.features.windows import add_temp_diff_nb, nearest
 from src.quality.gate import COLUMNS
 
 
@@ -34,6 +35,26 @@ class PointInTimeTest(unittest.TestCase):
         print(f"leaky builder: {len(leaks)} feature rows changed when later data was removed")
         print(leaks.head(3).to_string(index=False))
         self.assertFalse(leaks.empty)
+
+    def test_neighbour_trend_and_baselines_are_point_in_time_safe(self):
+        xy = pd.DataFrame({"x": [0.0, 1.0], "y": [0.0, 0.0]}, index=pd.Index([1, 2], name="moteid"))
+        near = nearest(xy, k=1)
+        baselines = {1: -1.0, 2: 1.0}
+
+        def build_full(df: pd.DataFrame) -> pd.DataFrame:
+            return add_temp_diff_nb(build(df), near, sensor_baselines=baselines)
+
+        df = readings()
+        t = pd.to_datetime(df["timestamp"], format="mixed")
+        cut = pd.Timestamp("2004-03-16 14:20:00")
+        full = build_full(df)
+        full = full[full["window_start"] + pd.Timedelta("5min") <= cut]
+        early = build_full(df[t < cut])
+        both = full.merge(early, on=["moteid", "window_start"], suffixes=("", "_early"))
+        for col in ("temp_diff_nb", "temp_diff_nb_trend"):
+            a, b = both[col], both[col + "_early"]
+            same = ((a - b).abs() < 1e-9) | (a.isna() & b.isna())
+            self.assertTrue(same.all(), f"future leak in {col}")
 
 
 if __name__ == "__main__":

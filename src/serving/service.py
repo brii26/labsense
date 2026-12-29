@@ -6,7 +6,7 @@ from pathlib import Path
 import bentoml
 from bentoml.metrics import Counter, Gauge
 
-from src.serving.model import load_production, score
+from src.serving.model import load_production, load_sensor_baselines, score
 from src.training.track import use_store
 
 # bentoml.metrics metrics are served on /metrics by the BentoML metrics endpoint.
@@ -30,6 +30,7 @@ class Detector:
     def _load(self) -> None:
         use_store(self._store)
         self.model, self.version, self.threshold = load_production()
+        self.baselines = load_sensor_baselines(self.version)
 
     @bentoml.api
     def health(self) -> dict:
@@ -38,8 +39,12 @@ class Detector:
 
     @bentoml.api
     def info(self) -> dict:
-        """Which registry version is serving, and at what decision threshold."""
-        return {"model_version": self.version, "threshold": self.threshold}
+        """Which registry version is serving, its decision threshold, and sensor baselines."""
+        return {
+            "model_version": self.version,
+            "threshold": self.threshold,
+            "sensor_baselines": {str(k): v for k, v in self.baselines.items()},
+        }
 
     @bentoml.api(route="/reload-model")
     def reload_model(self) -> dict:
