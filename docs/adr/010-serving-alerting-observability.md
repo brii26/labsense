@@ -1,13 +1,11 @@
 # ADR 010: Serving, alert, dan monitoring
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Layanan prediksi harus memuat model production dari registry, mengembalikan `fault_score` dan `is_fault`, serta mengekspos metrik operasional. Alert dikirim ke webhook berisi moteid, lokasi, waktu, fitur yang menyimpang, dan `fault_score`. Aturan alert harus memperhitungkan kompresi waktu streamer.
 
-## Decision
+## Keputusan
 
 - **Serving: BentoML**, dengan endpoint `/predict`, `/info`, `/health`, `/reload-model`, dan `/metrics`.
 - **Live scorer**: proses Python yang membaca Parquet hasil ingestion, membuat fitur, memanggil `/predict`, dan mengirim alert fault.
@@ -22,7 +20,7 @@ Ada dua jalur alert:
 
 Pada replay 60×, `for: 10s` di aturan `SensorFaultDetected` setara dengan 10 menit data, atau dua jendela.
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -31,11 +29,11 @@ Pada replay 60×, `for: 10s` di aturan `SensorFaultDetected` setara dengan 10 me
 | Notifikasi Discord | Pernah direncanakan. Memerlukan layanan eksternal dan URL webhook rahasia. |
 | Prometheus tanpa Alertmanager | Tidak ada pengelompokan, deduplikasi, dan routing alert. |
 
-## Rationale
+## Alasan
 
 BentoML memisahkan layanan dari kode model dan menyediakan metrik Prometheus. Alert fault dikirim langsung oleh live scorer karena payload wajib seperti lokasi dan fitur yang menyimpang tidak tersedia di label metrik. Pushgateway diperlukan karena job batch selesai sebelum sempat di-scrape.
 
-## Consequences
+## Konsekuensi
 
 - Positif: alert yang sama tidak tersimpan ganda karena `alert_id` unik per sensor dan jendela.
 - Positif: model baru dapat dimuat lewat `/reload-model` tanpa restart, dan dipanggil otomatis setelah promosi pada pipeline retrain.

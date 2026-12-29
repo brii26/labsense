@@ -1,13 +1,11 @@
 # ADR 011: Data streamer dengan Python dan skenario JSON
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Data Intel Lab harus diputar ulang sebagai stream sensor dari titik waktu acak, minimal 60× lebih cepat, dan dapat diulang dengan seed yang sama. Streamer juga harus bisa menyuntikkan gangguan tanpa restart berdasarkan file skenario, dan mencatat setiap perubahan di truth log.
 
-## Decision
+## Keputusan
 
 Memakai **program Python sendiri** di `src/streamer/`.
 
@@ -19,7 +17,7 @@ Memakai **program Python sendiri** di `src/streamer/`.
 
 Format skenario dijelaskan di [scenario-format.md](../scenario-format.md).
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -28,11 +26,11 @@ Format skenario dijelaskan di [scenario-format.md](../scenario-format.md).
 | Skenario YAML | JSON cukup dan dapat dibaca dengan pustaka standar Python. |
 | Skenario lewat argumen CLI | Tidak dapat diubah saat streamer berjalan. |
 
-## Rationale
+## Alasan
 
 Kebutuhannya spesifik: replay berwaktu, seed, injeksi langsung, dan truth log. Program kecil memenuhi semuanya dan mudah diuji. Fungsi injeksi yang sama juga dipakai untuk memeriksa label training terhadap gangguan yang benar-benar diterapkan.
 
-## Consequences
+## Konsekuensi
 
 - Positif: sesi yang sama dapat diulang dengan file, seed, dan jumlah baris yang sama.
 - Negatif: seluruh baris file dimuat ke memori sebelum replay dimulai.

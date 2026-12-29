@@ -1,13 +1,11 @@
 # ADR 007: Orkestrasi dengan Apache Airflow
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Pipeline terjadwal harus menjalankan quality gate, fitur, cek drift, lalu retrain dan gate jika perlu. Setiap langkah harus aman diulang, dan kegagalan harus memicu notifikasi (C11).
 
-## Decision
+## Keputusan
 
 Memakai **Apache Airflow 3** dengan satu DAG harian, `labsense_pipeline`: `gate → features → drift → retrain`.
 
@@ -16,7 +14,7 @@ Memakai **Apache Airflow 3** dengan satu DAG harian, `labsense_pipeline`: `gate 
 - Task `retrain` memeriksa run retrain sebelumnya di MLflow dan melewati retrain dalam masa cooldown.
 - `on_failure_callback` mengirim alert `PipelineTaskFailed` ke Alertmanager.
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -25,11 +23,11 @@ Memakai **Apache Airflow 3** dengan satu DAG harian, `labsense_pipeline`: `gate 
 | Kubeflow Pipelines | Memerlukan Kubernetes, sedangkan sistem dijalankan dengan Docker Compose. |
 | Cron | Tidak menyediakan dependensi antartask, riwayat run, dan callback kegagalan. |
 
-## Rationale
+## Alasan
 
 Airflow menyediakan penjadwalan, backfill, riwayat run, dan callback kegagalan. Logika setiap langkah ada di `src/pipeline/steps.py`, terpisah dari DAG, sehingga dapat diuji tanpa scheduler.
 
-## Consequences
+## Konsekuensi
 
 - Positif: Airflow 3 (`LocalExecutor` dengan database `airflow` di PostgreSQL) berjalan langsung sebagai service `airflow` di `docker-compose.yml` (port `8080`, dengan healthcheck).
 - Positif: DAG mengaktifkan `retries: 2` (`retry_delay: 30s`), menulis baris karantina ke PostgreSQL `quarantine`, mematerialisasi fitur ke Feast, membaca partisi raw Parquet hasil ingestion bila tersedia (fallback ke `data/splits/stream.txt` untuk backfill), dan memanggil `/reload-model` pada BentoML jika model baru dipromosikan.

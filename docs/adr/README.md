@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Satu ADR per komponen utama LabSense. Isi ADR mengikuti kode dan `docker-compose.yml` saat ini, bukan rencana awal. Jika rencana awal berbeda, rencana itu dicatat di *Alternatives Considered*, dan keterbatasan yang diketahui dicatat di *Consequences*.
+Satu ADR per komponen utama LabSense. Isi ADR mengikuti kode dan `docker-compose.yml` saat ini, bukan rencana awal. Jika rencana awal berbeda, rencana itu dicatat di *Alternatif yang Dipertimbangkan*, dan keterbatasan yang diketahui dicatat di *Konsekuensi*.
 
 ## Daftar ADR
 
@@ -35,10 +35,10 @@ Satu ADR per komponen utama LabSense. Isi ADR mengikuti kode dan `docker-compose
 
 Setiap ADR memakai lima bagian yang sama:
 
-- **Context**: kebutuhan yang harus dijawab.
-- **Decision**: apa yang dipilih dan bagaimana dipakai.
-- **Alternatives Considered**: pilihan lain dan alasan tidak dipakai.
-- **Rationale**: alasan utama keputusan.
-- **Consequences**: dampak positif, dampak negatif, dan keterbatasan yang diketahui.
+- **Latar Belakang**: kebutuhan yang harus dijawab.
+- **Keputusan**: apa yang dipilih dan bagaimana dipakai.
+- **Alternatif yang Dipertimbangkan**: pilihan lain dan alasan tidak dipakai.
+- **Alasan**: alasan utama keputusan.
+- **Konsekuensi**: dampak positif, dampak negatif, dan keterbatasan yang diketahui.
 
 Jika implementasi berubah, perbarui ADR terkait di merge request yang sama.

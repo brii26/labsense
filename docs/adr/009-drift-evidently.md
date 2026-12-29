@@ -1,13 +1,11 @@
 # ADR 009: Drift, retrain, dan gate dengan Evidently
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Distribusi fitur periode berjalan harus dibandingkan dengan data training memakai uji statistik yang dijustifikasi. Jika drift melewati ambang, model dilatih ulang dan hanya dipromosikan jika lolos gate. Model lama harus tetap tersimpan.
 
-## Decision
+## Keputusan
 
 Memakai **Evidently 0.7.23** untuk menghitung **PSI** dan **uji Kolmogorov-Smirnov (KS)** per fitur.
 
@@ -20,7 +18,7 @@ Memakai **Evidently 0.7.23** untuk menghitung **PSI** dan **uji Kolmogorov-Smirn
 
 **PSI menentukan keputusan.** P-value KS (α = 0,05) hanya dilaporkan sebagai pendamping. Retrain memakai data training ditambah data hari berjalan yang lolos quality gate.
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -29,11 +27,11 @@ Memakai **Evidently 0.7.23** untuk menghitung **PSI** dan **uji Kolmogorov-Smirn
 | KS sebagai penentu | Dengan ribuan jendela, p-value mendekati 0 untuk hampir semua fitur sehingga selalu terbaca drift. |
 | Retrain terjadwal tanpa cek drift | Melatih ulang walaupun data tidak berubah. |
 
-## Rationale
+## Alasan
 
 PSI mengukur besar perubahan dan tidak terlalu bergantung pada jumlah data, sehingga lebih cocok sebagai pemicu. Syarat proporsi fitur mencegah satu fitur memicu retrain. Cooldown dan selisih F1 minimum mencegah retrain beruntun dan pergantian model tanpa peningkatan yang jelas.
 
-## Consequences
+## Konsekuensi
 
 - Positif: model lama tetap ada di registry dan dapat dikembalikan.
 - Negatif: versi Evidently harus dikunci karena API-nya berubah antarrilis.
