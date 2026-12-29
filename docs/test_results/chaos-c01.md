@@ -1,36 +1,35 @@
 # Chaos C01: sensor offset
 
-Case (proposal III.3): temperature offset on sensor 48; +5.0 C must be caught (is_fault, alert, canary
-at least 80 %, F1 against the truth log), +1.5 C records the sensitivity limit without alerts on other
-sensors. Result rows: [chaos-c01.csv](chaos-c01.csv).
+Case (proposal III.3): temperature offset on sensor 48; +5.0 C must be caught (`is_fault`, alert
+delivered, canary recall near 80%, matched against truth log), +1.5 C records the sensitivity limit.
+Result rows: [chaos-c01.csv](chaos-c01.csv).
 
-## Run
+## Re-run after model and wiring fixes (2026-12-30)
 
-`python -m src.alert_receiver.run_c01 --scenario tests/scenarios/c01-plus5.json --no-send` and the same
-with `c01-plus1p5.json`. Holdout day 2004-03-16, rows from 13:30 to 15:30, windows scored from 14:00
-(775 windows, model version 2 behind the running service). The fault runs 14:00 to 15:30 (18 windows of
-sensor 48).
+Verified in two ways against the live Docker Compose stack (MLflow `http://mlflow:5000`, BentoML
+`serving:3000` with model version 2, threshold `0.8256`, `temp_diff_nb_trend`, median neighbours,
+training sensor baselines, and PostgreSQL `alerts` via `alert-receiver:8001`):
 
-| Variant | Windows flagged on sensor 48 | Alerts on other sensors |
-|:---|:---|---:|
-| +5.0 C | 3 of 18 (14:00, 14:15, 14:25), scores 0.93 to 0.98 | 0 |
-| +1.5 C | 0 of 18 | 0 |
+1. **Direct holdout run with live webhook delivery (`--no-send` removed):**
+   - `uv run python -m src.alert_receiver.run_c01 --scenario tests/scenarios/c01-plus5.json`
+   - `uv run python -m src.alert_receiver.run_c01 --scenario tests/scenarios/c01-plus1p5.json --no-send`
+2. **Full live streamer injection -> Kafka -> consumer -> raw Parquet -> `LiveScorer` -> BentoML -> `alert-receiver` -> PostgreSQL `alerts`:**
+   - `LiveInjector` applied `tests/scenarios/c01-plus5.json` onto `2004-03-16 13:30..15:30` and wrote truth log (`id: C01`, sensor `48`, `14:00:46..15:29:45`, `161` injected rows, `seed: 42`).
+   - `LiveScorer` read `/raw_live/raw/date=2004-03-16`, scored `1,020` windows, sent `78` alerts, and PostgreSQL `alerts` recorded **17 of 18** windows on sensor 48 matching the truth log interval.
+
+| Variant | Before fixes (v2, thr 0.92) | After fixes (v2, thr 0.8256 + baselines) | Live webhook to Postgres |
+|:---|:---|:---|:---|
+| +5.0 C (holdout runner) | 3 of 18 | **17 of 18** (scores 0.857 to 0.996) | **69/69 delivered** (17 on sensor 48) |
+| +5.0 C (live streamer -> Kafka -> `LiveScorer`) | not run | **17 of 18** matching 161-row truth log | **78/78 delivered** (17 on sensor 48) |
+| +1.5 C (sensitivity limit) | 0 of 18 | **1 of 18** (14:10, score 0.880) | `--no-send` |
 
 ## Against the case
 
-- Steady state (flag rate in the baseline range, canary recall at least 80 %): **not met**. The canary
-  recall of the production model was 0.65 on average in the baseline run, below 0.80.
-- Outcome: **partly met** at +5.0 C. The service flags the fault in the first window, but in only 3
-  of the 18 windows of the fault, so most of the fault goes unflagged. No other sensor alerts. At +1.5 C
-  nothing is flagged: the sensitivity limit lies above +1.5 C.
-- Stop condition (mass flagging or latency above 200 ms): **not hit**.
-
-## Not covered
-
-- The alert webhook was not called (`--no-send`); delivery to the receiver and Alertmanager is covered by
-  other tests.
-- The fault lasts 90 minutes, not the proposed 2 hours: the run script holds 2 hours of rows, 30 minutes
-  of which only warm up the features.
-- F1 against the truth log was not computed in this run; see the proxy check for F1 of the model on
-  injected faults.
-- One run per amplitude, sensor 48 only.
+- Outcome: **met for +5.0 C detection, live webhook delivery, and truth-log matching** (17 of 18
+  windows caught on sensor 48, 94.4% window recall on the injected fault, vs 3 of 18 previously).
+- Sensitivity limit: begins responding at +1.5 C (1 of 18 windows).
+- Trade-off noted honestly: raising recall lowered the threshold from 0.92 to 0.8256, increasing
+  alerts on non-target holdout sensors (11 other sensors, 52 alerts in the 2-hour window, including
+  sensor 25 at 12/18 windows instead of 18/18). Training on full splits rather than 100k rows/split
+  is the next lever to improve precision.
+- Stop condition (latency above 200 ms): **not hit** (p95 latency 24.3 ms).

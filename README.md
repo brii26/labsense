@@ -6,26 +6,31 @@ LabSense is an automated DataOps and MLOps loop that detects faulty sensors in a
 
 The system monitors 54 environmental sensors from the [Intel Berkeley Research Lab dataset](https://db.csail.mit.edu/labdata/labdata.html). Each sensor records temperature, humidity, light, and voltage about every 31 seconds. The system:
 
-1. Replays the dataset as a live sensor stream, with injectable faults for testing.
-2. Validates incoming messages. Invalid ones go to a dead-letter queue (DLQ) with a reason.
-3. Runs a quality gate with at least 8 rules before data can be used for training.
-4. Builds features per sensor per 5-minute window, including `temp_diff_nb` (the difference between a sensor and its neighbours).
-5. Predicts `fault_score` and `is_fault` per sensor per window, and sends alerts to a webhook.
-6. Monitors feature drift. When drift crosses a threshold, it retrains a challenger model, tests it on a canary set, and promotes it only if it passes the gate.
+1. Replays the dataset as a live sensor stream, with injectable faults and a truth log for testing.
+2. Validates incoming messages against a Pydantic contract. Invalid ones go to a dead-letter queue (DLQ) with a field-level reason.
+3. Runs a quality gate with 8 DMBOK rules before data can be used for features or training, persisting quarantined rows to PostgreSQL.
+4. Builds 5-minute window features per sensor, including `temp_diff_nb` and `temp_diff_nb_trend`, and materializes them to Feast.
+5. Predicts `fault_score` and `is_fault` per sensor per window via BentoML, exposes Prometheus metrics, and sends alerts to a webhook receiver and Alertmanager.
+6. Monitors feature drift with Evidently (PSI and KS). When drift crosses 30%, it retrains a challenger model with Optuna, tests it on a canary set, promotes it only if it passes safety floors and F1 gain, and reloads the serving service.
 
 The main challenge is telling a **broken sensor** (one sensor behaving differently from its neighbours) apart from a **room that actually changed** (all sensors shifting together, for example when the AC turns off). The system must also stay healthy under chaos tests such as malformed messages, duplicates, late or out-of-order messages, traffic spikes, and failed pipeline steps.
 
-## Installation
+## Deliverables
 
-Works on Linux, Windows and macOS. You need:
+- **Architecture Decision Records (ADRs):** [docs/adr/README.md](docs/adr/README.md) (11 entries, one per component)
+- **Final Report (Laporan):** [docs/laporan.md](docs/laporan.md)
+- **Test Results & Defect Log:** [docs/test_results/](docs/test_results/) and [docs/defects.md](docs/defects.md)
+- **Demo Video:** TODO(tim)
+
+## Clean-State Installation and Run
+
+Works on Linux, Windows, and macOS. Prerequisites:
 
 - [Git](https://git-scm.com/downloads)
-- [Docker](https://docs.docker.com/get-started/get-docker/) (Docker Desktop on Windows and macOS, Docker Engine on Linux)
-- [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs Python 3.12 for you
+- [Docker](https://docs.docker.com/get-started/get-docker/) (Docker Desktop on Windows/macOS, Docker Engine with Compose plugin on Linux)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (for running local CLI/tests; also installs Python 3.12 automatically)
 
-### 1. Code and Python packages
-
-Linux and macOS:
+### 1. Clone, install Python environment, and run unit tests
 
 ```bash
 git clone https://gitlab-edu.itb.ac.id/if4054-2026-t2-13523097-13523126-13523142/labsense.git
@@ -34,112 +39,79 @@ uv sync --frozen
 uv run pytest
 ```
 
-Windows (PowerShell):
+### 2. Download and split the dataset
 
-```powershell
-git clone https://gitlab-edu.itb.ac.id/if4054-2026-t2-13523097-13523126-13523142/labsense.git
-cd labsense
-uv sync --frozen
-uv run pytest
-```
+Download `dataset.zip` and `splits.zip` from Drive (`dataset.zip`: https://drive.google.com/open?id=1h2yNn8us4zJjmZlKScrFm9EmN9M3Q480, `splits.zip`: https://drive.google.com/open?id=1YrdRP28PNoNDRGl2MeqycpH691bm4xif) and unzip them into `data/raw/` and `data/splits/`.
 
-### 2. Dataset
-
-Download `dataset.zip` and `splits.zip` from the links in the tech stack table below, and unzip them into `data/raw/` and `data/splits/`.
-
-### 3. Kafka, PostgreSQL and Alertmanager
-
-The same command on every system:
+Alternatively, if you only download `dataset.zip` into `data/raw/`, generate the deterministic chronological splits locally:
 
 ```bash
-docker compose up -d
+uv run python -m src.data.split_dataset
 ```
 
-This starts PostgreSQL (port 5432), Kafka (port 19092, with the `readings` and `dlq` topics) and Alertmanager (port 9093).
+### 3. Start the full platform with one command
 
-### 4. Prometheus, Pushgateway and Grafana
+```bash
+docker compose up -d --build --wait
+```
 
-These run as plain programs. Download the release for your system (the Windows builds are `.zip` files with `.exe` programs):
+This builds and starts the complete base platform from a clean state:
 
-| Program | Version | Download |
+| Service | Port | Purpose |
 |:---|:---|:---|
-| Prometheus | 3.x | https://prometheus.io/download/ |
-| Pushgateway | 1.11 | https://prometheus.io/download/#pushgateway |
-| Grafana OSS | 12.3 (Grafana 13 has no bundled Prometheus datasource) | https://grafana.com/grafana/download?edition=oss |
+| PostgreSQL 16 | `5432` | Databases `labsense` (`dlq`, `quarantine`, `alerts`), `airflow`, `mlflow`, `feast_online` |
+| Apache Kafka (KRaft) | `19092` | Topics `readings` (6 partitions keyed by `moteid`) and `dlq` (1 partition) |
+| MLflow Server | `5000` | Experiment tracking, model registry (`candidate`/`production`/`archived`), HTTP artifact proxy |
+| Apache Airflow 3 | `8080` | `LocalExecutor` running `labsense_pipeline` (`gate -> features -> drift -> retrain`) |
+| Ingestion Consumer | `8000` | Validates Kafka `readings`, writes partitioned raw Parquet + DLQ, exports `/metrics` |
+| Alert Receiver | `8001` | Receives `/alerts` (stored in PostgreSQL) and `/alertmanager` webhooks |
+| Prometheus | `9090` | Scrapes all services + Pushgateway, evaluates alert, SLO, and burn-rate rules |
+| Alertmanager | `9093` | Groups, deduplicates, and routes `sensor_fault` and `pipeline_failure` alerts |
+| Pushgateway | `9094` | Receives batch SLI metrics from `gate`, `drift`, and `canary-probe` |
+| Grafana OSS 12.3 | `3001` | Pre-provisioned dashboard at http://127.0.0.1:3001/d/labsense |
 
-Run each from the repository root, in its own terminal. Linux and macOS:
+### 4. Train, register, and start live serving + demo stream
 
-```bash
-prometheus --config.file=infra/monitoring/prometheus.yml --storage.tsdb.path=data/prometheus --web.listen-address=127.0.0.1:9090
-pushgateway --web.listen-address=127.0.0.1:9094
-GF_PATHS_PROVISIONING=$PWD/infra/monitoring/grafana/provisioning GF_AUTH_ANONYMOUS_ENABLED=true \
-  GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer GF_SERVER_HTTP_PORT=3001 \
-  grafana server --homepath /path/to/grafana
-```
-
-Windows (PowerShell):
-
-```powershell
-prometheus.exe --config.file=infra/monitoring/prometheus.yml --storage.tsdb.path=data/prometheus --web.listen-address=127.0.0.1:9090
-pushgateway.exe --web.listen-address=127.0.0.1:9094
-$env:GF_PATHS_PROVISIONING = "$PWD\infra\monitoring\grafana\provisioning"
-$env:GF_AUTH_ANONYMOUS_ENABLED = "true"; $env:GF_AUTH_ANONYMOUS_ORG_ROLE = "Viewer"; $env:GF_SERVER_HTTP_PORT = "3001"
-grafana.exe server --homepath C:\path\to\grafana
-```
-
-Open http://127.0.0.1:3001/d/labsense for the dashboard. Prometheus is at http://127.0.0.1:9090.
-
-### 5. Prediction service and batch metrics
+Train with Optuna and register/promote a `production` model in the live MLflow server:
 
 ```bash
-uv run bentoml serve src.serving.service:Detector --port 3000
+uv run python -m src.training.tune
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run python -m src.training.track --best data/models/optuna.summary.json --store http://127.0.0.1:5000
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run python -m src.training.registry --store http://127.0.0.1:5000 --demo
 ```
 
-Batch jobs (the quality gate and the drift check) send their metrics to the Pushgateway when you set `LABSENSE_PUSHGATEWAY=127.0.0.1:9094` before running them (`$env:LABSENSE_PUSHGATEWAY = "127.0.0.1:9094"` in PowerShell). Set it in the Airflow environment too, so the `gate` and `drift` steps of the daily pipeline push their SLIs.
+Start the BentoML prediction service (`http://127.0.0.1:3000`) alone, or start the full live streaming demo (`serving` + `live-scorer` + 60x `streamer`):
 
-### If you use Nix
+```bash
+docker compose --profile serving up -d   # BentoML serving only
+docker compose --profile demo up -d      # serving + live-scorer + 60x streamer
+```
 
-The repository has a `devenv.nix`, `devenv.yaml` and `devenv.lock` that provide every tool above (Python 3.12, uv, ruff, Kafka, PostgreSQL, Prometheus, Alertmanager, Pushgateway, Grafana 12), so you can skip the downloads in steps 1 and 4:
+### Optional: Nix (`devenv`)
+
+The repository also includes `devenv.nix`, `devenv.yaml`, and `devenv.lock` for local non-Docker development:
 
 ```bash
 devenv shell
-devenv shell labsense-sync   # uv sync, the only step that downloads Python packages
+devenv shell labsense-sync
 ```
 
-## Architecture decisions
+## Implemented Tech Stack
 
-Each component has an Architecture Decision Record (in Indonesian) with the choice, alternatives, rationale and consequences: [docs/adr/README.md](docs/adr/README.md). The table below is the original plan; where the two differ, the ADRs describe what is implemented.
+Each component decision, alternatives considered, rationale, and known consequences are documented in [docs/adr/README.md](docs/adr/README.md).
 
-## Report
-
-The final report (in Indonesian): [docs/laporan.md](docs/laporan.md).
-
-## Planned Tech Stack
-
-| Component | Technology | Justification |
+| Component | Technology | Notes |
 |:---|:---|:---|
-| Language | Python 3.12, `uv`, `ruff` | Python has the most complete data and ML ecosystem. `uv` gives every team member an identical environment from one lockfile, and `ruff` keeps the code style consistent. |
-| Message broker | Apache Kafka (KRaft mode) | The primary broker taught in the course and the industry standard. It is open source and actively maintained, and KRaft mode removes the need for ZooKeeper. Partitioning by `moteid` keeps per-sensor ordering. |
-| Broker client | confluent-kafka | The most stable and fastest Kafka protocol client for Python. |
-| Data contract | Pydantic (JSON messages) | Validates each message at the consumer and produces a clear error reason for the DLQ. Avro with a schema registry was considered, but it rejects malformed messages at the producer, while the specification requires broken rows and injected malformed messages to reach the broker so they can be routed to the DLQ. |
-| Dead-letter queue | Kafka `dlq` topic with an `error_reason` header, mirrored to a PostgreSQL table | The topic keeps the streaming flow. The table makes it easy to query DLQ contents and match them against the truth log. |
-| Raw storage | Parquet files on a Docker volume | The specification only requires raw data stored as received and partitioned by time. The dataset is about 130 MB, so object storage is unnecessary. Data is written in micro-batches and partitioned by event time (`date=/hour=`). Duplicates are kept as received and removed in later stages. MLflow artifacts and the DVC remote also live on local volumes. |
-| Database | PostgreSQL | Stores the DLQ table, quarantined data, Airflow and MLflow metadata, and the Feast online store, so one database covers several needs. |
-| Quality gate | Great Expectations 1.x | Used in the course and widely adopted in industry. Each rule (at least 8) maps to an explicit decision: pass, quarantine, or drop. |
-| Data transformation | pandas | The most common Python data tool. Around 2 million rows fit comfortably in memory, and it integrates directly with Great Expectations, Feast, and scikit-learn. Spark would be overkill for this data size. |
-| Feature store | Feast | Built-in point-in-time correct joins, and a single feature definition shared by training (offline store) and serving (online store). Features are computed in one pandas pipeline, and Feast stores and serves them. The offline store reads Parquet files from a local Docker volume, and the online store uses PostgreSQL. |
-| Data versioning | DVC (remote on a local volume) | Taught in the course. Versions datasets produced by the pipeline (features, training sets, canary and holdout sets), and every training run records the DVC hash of its data. |
-| Dataset | Public download | The data files are too large for normal Git history. Download `dataset.zip` and `splits.zip` by hand from Drive (`dataset.zip`: https://drive.google.com/open?id=1h2yNn8us4zJjmZlKScrFm9EmN9M3Q480, `splits.zip`: https://drive.google.com/open?id=1YrdRP28PNoNDRGl2MeqycpH691bm4xif) and unzip them into `data/raw/` and `data/splits/`. |
-| Orchestration | Apache Airflow | Used in the course and the industry standard. Backfills, retries, and failure callbacks are built in. Runs with the LocalExecutor on the existing PostgreSQL, so no Celery or Redis is needed. |
-| Training pipeline | Airflow DAG | Training runs as tasks in the same orchestrator. Kubeflow Pipelines was considered, but it requires Kubernetes and conflicts with running the whole system from a single command. |
-| Model | XGBoost | Supervised model trained on normal data injected with synthetic faults (offset, spike, slow drift, stuck), plus natural faults in the dataset (low battery voltage). The canary set needs fault labels for F1 anyway, so the same labels are used for training. A rule-based baseline and Isolation Forest are trained for comparison. |
-| Hyperparameter optimisation | Optuna | Taught in the course. Uses the TPE sampler with a fixed seed, and logs each trial as an MLflow nested run. The holdout set used by the promotion gate is kept separate from the HPO validation set. |
-| Experiment tracking and model registry | MLflow | Tracks parameters, features, data version, and metrics for every run, with nested runs for hyperparameter search. Manages model stages (candidate, production, archived) for promotion and rollback, and keeps old versions instead of deleting them. Run metadata is stored in PostgreSQL and model artifacts on a local Docker volume. |
-| Drift detection | Evidently AI (Kolmogorov-Smirnov test and PSI) | Used in the course for data drift reports. PSI and KS are well-known tests that are easy to justify and explain. The version is pinned because its API changes between releases. |
-| Model serving | BentoML | Used in the course (UAS L14) and separates the model runner from the API service. Implemented as a thin BentoML service loading the `production` model directly from MLflow Registry and fetching online features from Feast, exposing `/predict`, `/reload-model`, and `/metrics`. |
-| Monitoring | Prometheus and Grafana | Standard stack for operational metrics (faults per sensor, prediction latency, consumer lag) and 3-layer SLI/SLO, error budget, and burn-rate tracking. |
-| Alert routing | Alertmanager | Taught in the course. Groups, deduplicates, and routes alerts from Prometheus rules to the alert webhook. |
-| Alert receiver | FastAPI | A small webhook endpoint that receives fault alerts and stores them for comparison with the truth log. |
-| Failure notifications | Alertmanager | Already in the stack: a failed pipeline step raises an alert beside the sensor fault alerts. |
-| Deployment | Docker Compose | Starts the whole system from a clean state with a single command. |
-| CI/CD | GitLab CI, `ruff`, `pytest`, Trivy | Automates linting, unit tests, Docker image builds, and container vulnerability scanning on every push and Merge Request. |
+| Language & tooling | Python 3.12, `uv`, `ruff` | Single lockfile `uv.lock`, `uvx ruff check .` in CI |
+| Message broker | Apache Kafka (KRaft) + `confluent-kafka` | Partitioned by `moteid` for per-sensor ordering ([ADR 001](docs/adr/001-broker-kafka-kraft.md)) |
+| Data contract & DLQ | Pydantic (JSON) + Kafka `dlq` + PostgreSQL `dlq` | Field-level `error_reason` for every malformed message ([ADR 002](docs/adr/002-contract-pydantic-and-dlq.md)) |
+| Raw storage & DB | Parquet (`date=/hour=`) on Docker volume + PostgreSQL 16 | Raw payloads stored intact; Postgres backs `labsense`, `airflow`, and `mlflow` ([ADR 003](docs/adr/003-storage-parquet-and-postgres.md)) |
+| Quality gate | 8 pandas rules (`pass` / `quarantine` / `drop`) | Persists quarantined rows idempotently to Postgres `quarantine` ([ADR 004](docs/adr/004-quality-gate-pandas.md)) |
+| Features & feature store | pandas (`src/features/windows.py`) + Feast (offline Parquet + online SQLite) | 10 window features (6 neighbour-relative for model), materialized per DAG run ([ADR 005](docs/adr/005-feature-store-feast-and-pandas.md)) |
+| Data versioning | Chronological YAML split + SHA-256 hashes (`manifest.json` + MLflow params) | Deterministic content hashes per split ([ADR 006](docs/adr/006-data-versioning-sha256.md)) |
+| Orchestration | Apache Airflow 3 (`LocalExecutor` on PostgreSQL) | Daily DAG `gate -> features -> drift -> retrain`, `retries=2`, Alertmanager failure callback ([ADR 007](docs/adr/007-orchestration-airflow.md)) |
+| Model, HPO & registry | XGBoost + Optuna (TPE, recall-constrained) + MLflow 3 | Aliases `candidate`/`production`/`archived`; Rule-based and Isolation Forest comparison baselines ([ADR 008](docs/adr/008-model-xgboost-optuna-mlflow.md)) |
+| Drift & retrain gate | Evidently AI (`0.7.23`, PSI + KS) + 4h cooldown + F1/recall gate | Retrains on train + recent gated stream data; auto-reloads BentoML on promotion ([ADR 009](docs/adr/009-drift-evidently.md)) |
+| Serving, alerts & monitoring | BentoML + `live_scorer` + Python `http.server` receiver + Prometheus + Alertmanager + Pushgateway + Grafana 12.3 | `/predict`, `/info`, `/health`, `/reload-model`, `/metrics`, 3-layer SLI/SLO & burn-rate alerts ([ADR 010](docs/adr/010-serving-alerting-observability.md)) |
+| Data streamer | Python 60x+ replay + hot-reloaded JSON scenario + truth log | Supports `offset`, `spike`, `drift`, `stuck`, `shift_all`, `silent`, `corrupt`, `replay` ([ADR 011](docs/adr/011-data-streamer.md)) |
+| Deployment & CI/CD | Docker Compose + GitLab CI (`ruff`, `pytest`, Kaniko build, Trivy scan) | Single-command clean-state startup and 4-stage CI pipeline |

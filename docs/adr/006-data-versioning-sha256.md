@@ -33,7 +33,6 @@ Dataset sumbernya tetap dan pembagiannya deterministik dari file konfigurasi, ja
 - Negatif: hash hanya **mengidentifikasi** data dan tidak dapat **memulihkannya**. Tidak ada perintah setara `dvc checkout`, dan versi lama harus dibangun ulang dari dataset sumber.
 - Negatif: unduhan dari Drive dilakukan manual dan belum diverifikasi otomatis terhadap hash.
 - Hash MLflow dihitung dari baris yang dibaca, sedangkan hash di manifest dari seluruh file. Keduanya tidak dapat dibandingkan langsung.
-- Volume `dvc_remote` masih dideklarasikan di `docker-compose.yml` tetapi tidak dipakai layanan mana pun.
 
 ## Referensi
 

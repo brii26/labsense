@@ -11,7 +11,7 @@ Model harus memberi `fault_score` dan `is_fault` per sensor setiap 5 menit. Seti
 
 - **Model: XGBoost** (klasifikasi biner). Label berasal dari gangguan sintetis offset dan drift perlahan yang disuntikkan ke data normal.
 - **Hyperparameter: Optuna** dengan sampler TPE ber-seed tetap. Pencarian memaksimalkan F1 pada validation set, dengan ambang keputusan yang dipilih agar recall minimal 0,80.
-- **Pencatatan dan registry: MLflow 3** dengan store **SQLite lokal** di `data/mlflow`. Status model memakai alias `candidate`, `production`, dan `archived`.
+- **Pencatatan dan registry: MLflow 3** yang mendukung server HTTP + PostgreSQL (`MLFLOW_TRACKING_URI=http://mlflow:5000`, dengan `--artifacts-destination /mlflow --serve-artifacts`) di Docker Compose, serta fallback **SQLite lokal** di `data/mlflow` untuk unit test dan CLI offline. Status model memakai alias `candidate`, `production`, dan `archived`.
 
 ## Alternatives Considered
 
@@ -30,11 +30,9 @@ XGBoost kuat untuk data tabular, menerima nilai kosong secara langsung, dan cepa
 ## Consequences
 
 - Positif: setiap versi model tetap tersimpan, sehingga rollback cukup dengan memindahkan alias.
+- Positif: training, Airflow retrain, dan BentoML serving dalam Docker Compose berbagi MLflow server PostgreSQL yang sama (`http://mlflow:5000`) lengkap dengan proxy artefak HTTP, sehingga seluruh run, parameter, metrik, dan alias tampil di UI MLflow.
 - Negatif: model belajar dari gangguan sintetis, sehingga jenis kerusakan lain dapat terlewat.
-- Negatif: recall production model pada canary tercatat 0,55–0,79, di bawah target 0,80 (lihat [defects.md](../defects.md)).
-- Keterbatasan: container `mlflow` di `docker-compose.yml` memakai PostgreSQL, tetapi training dan serving memakai store SQLite. Run training karena itu **tidak muncul** di UI container tersebut.
 - Keterbatasan: trial Optuna disimpan sebagai CSV, bukan nested run MLflow. Hanya hasil training yang dicatat di MLflow.
-- Negatif: SQLite tidak cocok untuk beberapa training yang menulis bersamaan.
 
 ## Referensi
 

@@ -31,8 +31,8 @@ Kebutuhan utamanya adalah mengarahkan setiap baris ke salah satu dari tiga keput
 ## Consequences
 
 - Positif: aturan sama di semua jalur, dan metrik validitas serta kelengkapan dihitung pada setiap run pipeline.
+- Positif: `steps.gate` di DAG harian menyimpan baris karantina secara idempoten (delete-then-insert per `partition_key`) ke tabel PostgreSQL `quarantine`, sehingga retry tidak menggandakan baris.
 - Negatif: tidak ada laporan HTML dan katalog expectation bawaan seperti di Great Expectations.
-- Keterbatasan: DAG harian hanya menyimpan baris yang lolos. Fungsi `write_quarantine` yang mengisi tabel `quarantine` baru dipanggil dari `src/quality/sample.py`, belum dari DAG.
 - Pindah ke Great Expectations nanti cukup mengganti isi setiap aturan. Nama dan keputusannya tetap.
 
 ## Referensi

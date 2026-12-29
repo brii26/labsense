@@ -31,11 +31,10 @@ Airflow menyediakan penjadwalan, backfill, riwayat run, dan callback kegagalan. 
 
 ## Consequences
 
-- Positif: run ulang untuk hari yang sama menimpa file yang sama, sehingga data tidak berganda.
-- Keterbatasan: **Airflow belum menjadi layanan di `docker-compose.yml`** dan harus dijalankan terpisah. Repositori juga belum menetapkan executor maupun koneksi metadata. Rencananya adalah LocalExecutor dengan database `airflow` di PostgreSQL, yang sudah dibuat tetapi belum dipakai.
-- Keterbatasan: jumlah retry belum diatur di DAG.
-- Keterbatasan: DAG membaca `data/splits/stream.txt`, bukan Parquet hasil ingestion.
-- Keterbatasan: pada uji C11 langkah pipeline dipanggil langsung, tanpa scheduler Airflow (lihat [defects.md](../defects.md)).
+- Positif: Airflow 3 (`LocalExecutor` dengan database `airflow` di PostgreSQL) berjalan langsung sebagai service `airflow` di `docker-compose.yml` (port `8080`, dengan healthcheck).
+- Positif: DAG mengaktifkan `retries: 2` (`retry_delay: 30s`), menulis baris karantina ke PostgreSQL `quarantine`, mematerialisasi fitur ke Feast, membaca partisi raw Parquet hasil ingestion bila tersedia (fallback ke `data/splits/stream.txt` untuk backfill), dan memanggil `/reload-model` pada BentoML jika model baru dipromosikan.
+- Positif: run ulang untuk hari yang sama menimpa file yang sama dan mengganti baris karantina per hari secara atomik, sehingga data tidak berganda. Eksekusi penuh keempat task melalui scheduler Airflow di Docker sudah terverifikasi lulus 4/4.
+- Keterbatasan: pada mode backfill tanggal historis tanpa stream berjalan, DAG otomatis menggunakan `data/splits/stream.txt`.
 
 ## Referensi
 

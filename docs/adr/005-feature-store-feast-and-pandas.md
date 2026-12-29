@@ -29,8 +29,8 @@ Satu implementasi pandas mencegah perbedaan fitur antara training dan serving. F
 ## Consequences
 
 - Positif: jendela memakai waktu kejadian, sehingga pesan terlambat masuk ke jendela yang benar (C09). `src/features/pit.py` memeriksa bahwa sebagian fitur tidak bergantung pada data masa depan.
-- Keterbatasan: **Feast belum ada di jalur produksi.** Layanan prediksi menilai fitur yang dikirim dalam request, dan live scorer menghitungnya langsung dengan pandas. Materialisasi dijalankan manual, dan pembacaan online baru dipakai di test.
-- Keterbatasan: konsistensi training dan serving saat ini dijamin oleh kode pandas bersama, bukan oleh Feast.
+- Positif: task `features` pada DAG Airflow harian otomatis menulis offline Parquet (`data/features/windows.parquet`) dan mematerialisasi fitur ke online store Feast (`data/feast/online.db`).
+- Keterbatasan: jalur prediksi live (`live_scorer.py` -> BentoML `/predict`) masih mengirim fitur hasil hitung pandas langsung di body request untuk latensi rendah; konsistensi training dan serving tetap dijamin karena semua jalur memakai implementasi bersama `src/features/windows.py`.
 - Negatif: online store SQLite tidak cocok untuk banyak penulis atau banyak mesin. Database `feast_online` di PostgreSQL sudah dibuat tetapi belum dipakai.
 
 ## Referensi
