@@ -21,6 +21,7 @@ def load_production() -> tuple[XGBClassifier, int, float]:
 def score(model: XGBClassifier, threshold: float, windows: list[dict]) -> list[dict]:
     """One answer per window: the sensor, a fault_score between 0 and 1, and is_fault."""
     table = pd.DataFrame(windows).reindex(columns=list(model.feature_names_in_))
+    table = table.apply(pd.to_numeric, errors="coerce").astype(float)
     probability = model.predict_proba(table)[:, 1]
     return [
         {"moteid": w.get("moteid"), "fault_score": float(p), "is_fault": bool(p >= threshold)}

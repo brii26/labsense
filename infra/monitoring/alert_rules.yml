@@ -15,7 +15,7 @@ groups:
           description: "Sensor {{ $labels.moteid }} exceeded fault threshold with score {{ $value }}."
 
       - alert: HighFaultFlagRate
-        expr: labsense_flag_rate > 0.25
+        expr: slo:flag_rate:ratio1m > 0.25
         for: 15s
         labels:
           severity: warning

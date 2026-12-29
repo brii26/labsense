@@ -1,0 +1,46 @@
+rule_files:
+  - slo_rules.yml
+  - alert_rules.yml
+
+evaluation_interval: 5s
+
+tests:
+  # Sensor 48 stays above 0.5 fault score for 10 s -> SensorFaultDetected fires
+  - interval: 5s
+    input_series:
+      - series: 'labsense_sensor_fault_score{moteid="48"}'
+        values: '0.1 0.1 0.85+0x5'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: SensorFaultDetected
+        exp_alerts: []
+      - eval_time: 25s
+        alertname: SensorFaultDetected
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              alert_type: sensor_fault
+              service: labsense
+              moteid: "48"
+            exp_annotations:
+              summary: "Possible faulty sensor detected on mote 48"
+              description: "Sensor 48 exceeded fault threshold with score 0.85."
+
+  # Flag rate stays above 0.25 for 15 s -> HighFaultFlagRate fires
+  - interval: 5s
+    input_series:
+      - series: 'labsense_windows_scored_total'
+        values: '0+10x30'
+      - series: 'labsense_sensor_faults_total{moteid="48"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 120s
+        alertname: HighFaultFlagRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              alert_type: slo_proxy
+              service: labsense
+            exp_annotations:
+              summary: "High fleet fault flag rate (0.5)"
+              description: "More than 25 percent of active sensors are flagged as faulty."
