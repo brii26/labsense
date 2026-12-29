@@ -1,8 +1,11 @@
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
-from src.streamer.replay import paced_run, pick_start, replay
+from src.streamer.inject import LiveInjector, TruthLog
+from src.streamer.replay import emit_line, paced_run, pick_start, replay
+from src.streamer.scenario import Fault
 
 LINES = [f"2004-02-28 00:{i:02d}:00.0 {i} {i % 2 + 1} 20.0 40.0 45.0 2.7" for i in range(20)]
 
@@ -44,6 +47,29 @@ class ReplayTest(unittest.TestCase):
     def test_unknown_sensor_fails(self):
         with self.assertRaises(ValueError):
             replay(self.path, 99, 3, 7)
+
+    def test_all_sensors_replay_keeps_multiple_sensors_in_order(self):
+        out = replay(self.path, "all", 6, 7)
+        self.assertIn("sensor=all", out[0])
+        self.assertEqual(len(out) - 1, 6)
+        sensors = {r.split()[3] for r in out[1:]}
+        self.assertEqual(sensors, {"1", "2"})
+
+    def test_emit_line_drops_silenced_sensor_and_logs_truth(self):
+        fault = Fault("C06", "silent", 1, datetime(2004, 2, 28, 0, 0), 10.0)
+        injector = LiveInjector(seed=1)
+        truth = TruthLog(seed=1)
+        printed: list[str] = []
+        out_silent = emit_line(
+            LINES[0], [fault], injector, truth, printer=lambda x, **_: printed.append(x)
+        )
+        out_other = emit_line(
+            LINES[1], [fault], injector, truth, printer=lambda x, **_: printed.append(x)
+        )
+        self.assertEqual(out_silent, [])
+        self.assertEqual(out_other, [LINES[1]])
+        self.assertEqual(printed, [LINES[1]])
+        self.assertEqual(truth.hits["C06"]["rows"], 1)
 
 
 if __name__ == "__main__":
