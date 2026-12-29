@@ -1,13 +1,11 @@
 # ADR 002: Kontrak data dengan Pydantic dan dead-letter queue
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Setiap pesan harus divalidasi terhadap kontrak data (field wajib, tipe, rentang). Pesan yang gagal harus masuk DLQ beserta alasannya, sementara pipeline tetap berjalan (C07).
 
-## Decision
+## Keputusan
 
 Pesan dikirim sebagai **JSON** dan divalidasi di consumer dengan model **Pydantic** `Reading`.
 
@@ -15,7 +13,7 @@ Pesan dikirim sebagai **JSON** dan divalidasi di consumer dengan model **Pydanti
 - Pesan gagal dikirim ke topik Kafka **`dlq`** dengan key dan isi asli. Alasannya ada di header `error_reason`, dan asalnya (topik, partisi, offset) di header `source`.
 - Pesan yang sama disalin ke tabel PostgreSQL **`dlq`**.
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -24,11 +22,11 @@ Pesan dikirim sebagai **JSON** dan divalidasi di consumer dengan model **Pydanti
 | DLQ hanya di Kafka | Sulit di-query dan dicocokkan dengan truth log. |
 | DLQ hanya di PostgreSQL | Pesan gagal tidak lagi tersedia sebagai stream untuk diproses ulang. |
 
-## Rationale
+## Alasan
 
 Validasi di consumer membuat semua pesan, termasuk yang rusak, melewati jalur yang sama. Error Pydantic diubah menjadi alasan singkat per field, misalnya `humidity: less_than_equal`. Topik menjaga alur streaming, dan tabel memudahkan pemeriksaan.
 
-## Consequences
+## Konsekuensi
 
 - Positif: satu pesan rusak tidak menghentikan consumer, dan jumlah pesan valid serta tidak valid tersedia sebagai metrik `labsense_messages_total`.
 - Negatif: JSON lebih besar daripada Avro, dan evolusi skema tidak dikelola oleh registry.

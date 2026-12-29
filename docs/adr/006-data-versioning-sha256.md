@@ -1,13 +1,11 @@
 # ADR 006: Versi data dengan hash SHA-256
 
-- Status: Accepted
-- Tanggal: 2026-12-29
 
-## Context
+## Latar Belakang
 
 Setiap run training harus mencatat versi data yang dipakai agar hasilnya bisa ditelusuri. File dataset terlalu besar untuk riwayat Git biasa.
 
-## Decision
+## Keputusan
 
 Versi data dicatat sebagai **12 karakter pertama hash SHA-256 dari isi data**.
 
@@ -15,7 +13,7 @@ Versi data dicatat sebagai **12 karakter pertama hash SHA-256 dari isi data**.
 - `src/data/split_dataset.py` membagi dataset menurut `configs/data_split.yaml` dan menulis `manifest.json` berisi jumlah baris serta hash setiap file.
 - File dataset dan hasil pembagiannya dibagikan sebagai `dataset.zip` dan `splits.zip` di Google Drive (tautan di [data-split.md](../data-split.md)).
 
-## Alternatives Considered
+## Alternatif yang Dipertimbangkan
 
 | Alternatif | Alasan tidak dipilih |
 |:---|:---|
@@ -23,17 +21,16 @@ Versi data dicatat sebagai **12 karakter pertama hash SHA-256 dari isi data**.
 | Git LFS | Memerlukan kuota penyimpanan di server Git dan pemasangan LFS di setiap mesin. |
 | Nama file bertanggal atau bernomor | Tidak membuktikan bahwa isi datanya sama. |
 
-## Rationale
+## Alasan
 
 Dataset sumbernya tetap dan pembagiannya deterministik dari file konfigurasi, jadi yang dibutuhkan adalah bukti bahwa isi datanya sama. Hash memberikannya tanpa alat atau layanan tambahan.
 
-## Consequences
+## Konsekuensi
 
 - Positif: dua run dengan hash yang sama dipastikan memakai data yang sama.
 - Negatif: hash hanya **mengidentifikasi** data dan tidak dapat **memulihkannya**. Tidak ada perintah setara `dvc checkout`, dan versi lama harus dibangun ulang dari dataset sumber.
 - Negatif: unduhan dari Drive dilakukan manual dan belum diverifikasi otomatis terhadap hash.
 - Hash MLflow dihitung dari baris yang dibaca, sedangkan hash di manifest dari seluruh file. Keduanya tidak dapat dibandingkan langsung.
-- Volume `dvc_remote` masih dideklarasikan di `docker-compose.yml` tetapi tidak dipakai layanan mana pun.
 
 ## Referensi
 
