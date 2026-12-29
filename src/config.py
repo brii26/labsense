@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     data_dir: str = "/data"
     mlflow_tracking_uri: str = "http://localhost:5000"
-    alert_receiver_url: str = "http://localhost:8001/alerts/fault"
+    alert_receiver_url: str = "http://localhost:8001/alerts"
     alertmanager_url: str = "http://localhost:9093"
 
     streamer_speed_factor: float = 60.0

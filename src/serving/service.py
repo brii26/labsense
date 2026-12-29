@@ -1,13 +1,10 @@
 """The prediction service: scores 5-minute window features with the production model."""
 
-import os
-from pathlib import Path
-
 import bentoml
 from bentoml.metrics import Counter, Gauge
 
 from src.serving.model import load_production, load_sensor_baselines, score
-from src.training.track import use_store
+from src.training.track import default_store, use_store
 
 # bentoml.metrics metrics are served on /metrics by the BentoML metrics endpoint.
 WINDOWS = Counter("labsense_windows_scored", "Windows scored by /predict")
@@ -24,7 +21,7 @@ LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1.0, 2.5, 5.0, 10.0,
 @bentoml.service(name="labsense_detector", metrics={"duration": {"buckets": LATENCY_BUCKETS}})
 class Detector:
     def __init__(self) -> None:
-        self._store = Path(os.environ.get("LABSENSE_MLFLOW_STORE", "data/mlflow"))
+        self._store = default_store()
         self._load()
 
     def _load(self) -> None:

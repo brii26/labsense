@@ -23,7 +23,7 @@ from src.training.tune import MIN_RECALL, tune_model
 log = logging.getLogger(__name__)
 
 
-def last_retrain_ts(store: Path) -> datetime | None:
+def last_retrain_ts(store: Path | str | None) -> datetime | None:
     """The newest data time tagged on a retrain run, None when there was none."""
     use_store(store)
     runs = mlflow.search_runs(
@@ -111,7 +111,7 @@ def main() -> int:
     p.add_argument("--reference", type=Path, default=Path("data/splits/train.txt"))
     p.add_argument("--current", type=Path, default=Path("data/splits/stream.txt"))
     p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
-    p.add_argument("--store", type=Path, default=Path("data/mlflow"))
+    p.add_argument("--store", default=None, help="MLflow tracking URI or local folder")
     p.add_argument("--splits", type=Path, default=Path("data/splits"))
     p.add_argument("--rows", type=int, default=100_000, help="rows read from each split")
     p.add_argument("--faults", type=int, default=40)

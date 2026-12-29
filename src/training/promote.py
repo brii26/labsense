@@ -60,7 +60,7 @@ def promote_if_better(
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--store", type=Path, default=Path("data/mlflow"))
+    p.add_argument("--store", default=None, help="MLflow tracking URI or local folder")
     p.add_argument("--splits", type=Path, default=Path("data/splits"))
     p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
     p.add_argument("--rows", type=int, default=100_000)

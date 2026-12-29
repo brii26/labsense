@@ -21,9 +21,11 @@ route:
       repeat_interval: 4h
 
 receivers:
-  # No notifier yet: the alert is listed in Alertmanager (UI and API) until it resolves.
   - name: pipeline-failure
+    webhook_configs:
+      - url: http://alert-receiver:8001/alertmanager
+        send_resolved: true
   - name: labsense-webhook
     webhook_configs:
-      - url: http://host.docker.internal:8001/alertmanager
+      - url: http://alert-receiver:8001/alertmanager
         send_resolved: true

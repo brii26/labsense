@@ -48,14 +48,13 @@ def to_frame(lines: list[str]) -> pd.DataFrame:
 def make_scenario(
     lines: list[str], count: int, seed: int, include_drift: bool = True
 ) -> list[Fault]:
-    """`count` sustained offset and slow drift faults at random sensors and times."""
+    """`count` sustained offset and slow drift faults anchored on actual timestamps in `lines`."""
     rng = random.Random(seed)
     sensors = sorted({int(line.split()[3]) for line in lines})
-    first, last = row_time(lines[0]), row_time(lines[-1])
-    span = (last - first).total_seconds()
+    pool = lines[: max(1, int(len(lines) * 0.9))]
     faults = []
     for i in range(count):
-        start = first + timedelta(seconds=rng.uniform(0, span * 0.9))
+        start = row_time(rng.choice(pool))
         if include_drift and count >= 3 and i % 3 == 2:
             faults.append(
                 Fault(
