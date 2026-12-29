@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import mlflow
@@ -17,12 +18,30 @@ EXPERIMENT = "labsense-anomaly"
 SEEDS = {"train": 7, "validation": 13, "canary": 11}
 
 
-def use_store(root: Path) -> None:
-    """A local SQLite store, so runs and the model registry live in one folder."""
-    root.mkdir(parents=True, exist_ok=True)
-    mlflow.set_tracking_uri(f"sqlite:///{(root / 'mlflow.db').resolve()}")
+def default_store() -> Path | str:
+    """Resolve MLflow store from env (explicit store path, remote URI, or local folder)."""
+    return (
+        os.environ.get("LABSENSE_MLFLOW_STORE")
+        or os.environ.get("MLFLOW_TRACKING_URI")
+        or Path("data/mlflow")
+    )
+
+
+def use_store(root: Path | str | None = None) -> None:
+    """Configure MLflow against a remote tracking URI (`http://...`) or a local SQLite folder."""
+    target = default_store() if root is None else root
+    target_str = str(target)
+    if target_str.startswith(("http://", "https://", "sqlite:", "postgresql")):
+        mlflow.set_tracking_uri(target_str)
+        if mlflow.get_experiment_by_name(EXPERIMENT) is None:
+            mlflow.create_experiment(EXPERIMENT)
+        mlflow.set_experiment(EXPERIMENT)
+        return
+    folder = Path(target_str)
+    folder.mkdir(parents=True, exist_ok=True)
+    mlflow.set_tracking_uri(f"sqlite:///{(folder / 'mlflow.db').resolve()}")
     if mlflow.get_experiment_by_name(EXPERIMENT) is None:
-        artifacts = (root / "artifacts").resolve().as_uri()
+        artifacts = (folder / "artifacts").resolve().as_uri()
         mlflow.create_experiment(EXPERIMENT, artifact_location=artifacts)
     mlflow.set_experiment(EXPERIMENT)
 
@@ -74,7 +93,7 @@ def main() -> None:
     p.add_argument("--splits", type=Path, default=Path("data/splits"))
     p.add_argument("--locations", type=Path, default=Path("data/raw/mote_locs.txt"))
     p.add_argument("--best", type=Path, default=Path("data/models/optuna.summary.json"))
-    p.add_argument("--store", type=Path, default=Path("data/mlflow"))
+    p.add_argument("--store", default=None, help="MLflow tracking URI or local folder")
     p.add_argument("--rows", type=int, default=100_000)
     p.add_argument("--faults", type=int, default=40)
     p.add_argument("--show", action="store_true", help="only print the runs already logged")

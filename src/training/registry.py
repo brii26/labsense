@@ -6,7 +6,6 @@ An alias points at one version at a time; old versions stay registered.
 """
 
 import argparse
-from pathlib import Path
 
 import mlflow
 from mlflow import MlflowClient
@@ -55,7 +54,7 @@ def show() -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--store", type=Path, default=Path("data/mlflow"))
+    p.add_argument("--store", default=None, help="MLflow tracking URI or local folder")
     p.add_argument("--show", action="store_true")
     p.add_argument("--demo", action="store_true", help="walk three versions through the stages")
     a = p.parse_args()

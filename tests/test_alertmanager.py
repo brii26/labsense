@@ -39,6 +39,9 @@ class AlertmanagerConfigTest(unittest.TestCase):
         self.assertIn("labsense-webhook", receivers)
         url = receivers["labsense-webhook"]["webhook_configs"][0]["url"]
         self.assertTrue(url.endswith("/alertmanager"))
+        self.assertIn("pipeline-failure", receivers)
+        pf_url = receivers["pipeline-failure"]["webhook_configs"][0]["url"]
+        self.assertTrue(pf_url.endswith("/alertmanager"))
 
     def test_alert_rules_define_sensor_fault_detected(self) -> None:
         rules = yaml.safe_load((ROOT / "infra" / "monitoring" / "alert_rules.yml").read_text())

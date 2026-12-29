@@ -21,6 +21,7 @@ class ComposeStackTest(unittest.TestCase):
             "prometheus",
             "grafana",
             "mlflow",
+            "airflow",
             "consumer",
             "alert-receiver",
             "serving",
@@ -28,11 +29,38 @@ class ComposeStackTest(unittest.TestCase):
             "streamer",
         }
         self.assertTrue(expected <= set(services), f"missing: {expected - set(services)}")
-        for name in ("postgres", "kafka", "alertmanager", "pushgateway", "prometheus", "grafana"):
+        for name in (
+            "postgres",
+            "kafka",
+            "alertmanager",
+            "pushgateway",
+            "prometheus",
+            "grafana",
+            "mlflow",
+            "airflow",
+        ):
             self.assertIn("healthcheck", services[name], name)
         # Runtime services requiring downloaded data or trained model stay profile-gated
         for name in ("serving", "live-scorer", "streamer"):
             self.assertIn("profiles", services[name], name)
+
+        airflow = services["airflow"]
+        env = airflow["environment"]
+        self.assertEqual(env["AIRFLOW__CORE__EXECUTOR"], "LocalExecutor")
+        self.assertEqual(env["AIRFLOW__CORE__DAGS_FOLDER"], "/app/airflow/dags")
+        self.assertEqual(env["MLFLOW_TRACKING_URI"], "http://mlflow:5000")
+        self.assertEqual(env["LABSENSE_SERVING_URL"], "http://serving:3000")
+        self.assertEqual(env["LABSENSE_PUSHGATEWAY"], "pushgateway:9091")
+        self.assertEqual(env["ALERTMANAGER_URL"], "http://alertmanager:9093")
+        self.assertIn("postgresql+psycopg://", " ".join(airflow["entrypoint"]))
+        self.assertIn("--serve-artifacts", " ".join(services["mlflow"]["entrypoint"]))
+        self.assertIn("--artifacts-destination", " ".join(services["mlflow"]["entrypoint"]))
+        self.assertIn("--allowed-hosts", " ".join(services["mlflow"]["entrypoint"]))
+        self.assertEqual(
+            services["serving"]["environment"]["MLFLOW_TRACKING_URI"],
+            "http://mlflow:5000",
+        )
+        self.assertIn("airflow_home", cfg["volumes"])
 
     def test_docker_prometheus_and_grafana_configs_match_compose_service_names(self):
         prom = yaml.safe_load(
