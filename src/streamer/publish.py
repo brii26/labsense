@@ -8,18 +8,41 @@ from confluent_kafka import Producer
 FIELDS = ("temperature", "humidity", "light", "voltage")
 
 
+def _try_int(raw: str | None) -> int | str | None:
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return raw
+
+
+def _try_float(raw: str | None) -> float | str | None:
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return raw
+
+
 def to_message(line: str, send_time: datetime | None = None) -> tuple[str | None, str]:
-    """Row text -> (key, JSON body) with separate event `timestamp` and UTC `send_time`."""
+    """Row text -> (key, JSON body) with separate event `timestamp` and UTC `send_time`.
+
+    Non-numeric tokens are preserved verbatim as strings so malformed rows reach Kafka and the DLQ
+    instead of crashing the streamer.
+    """
     f = line.split()
-    body = {
-        "moteid": int(f[3]) if len(f) > 3 else None,
+    mote = _try_int(f[3]) if len(f) > 3 else None
+    body: dict[str, object] = {
+        "moteid": mote,
         "timestamp": f"{f[0]}T{f[1]}" if len(f) > 1 else None,
-        "epoch": int(f[2]) if len(f) > 2 else None,
+        "epoch": _try_int(f[2]) if len(f) > 2 else None,
         "send_time": (send_time or datetime.now(UTC)).isoformat(),
     }
     for name, value in zip(FIELDS, (f[4:8] + [None] * 4)[:4], strict=True):
-        body[name] = float(value) if value is not None else None
-    return (str(body["moteid"]) if body["moteid"] is not None else None), json.dumps(body)
+        body[name] = _try_float(value)
+    return (str(mote) if mote is not None else None), json.dumps(body)
 
 
 class KafkaSink:

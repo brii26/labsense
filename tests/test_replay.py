@@ -30,6 +30,11 @@ class ReplayTest(unittest.TestCase):
         for seed in range(50):
             self.assertLessEqual(pick_start(10, 4, seed), 6)
 
+    def test_start_still_varies_when_count_exceeds_rows(self):
+        starts = {pick_start(100, 500, seed) for seed in range(20)}
+        self.assertGreater(len(starts), 1)
+        self.assertTrue(all(0 <= s < 50 for s in starts))
+
     def test_paced_run_speedup_with_fake_clock(self):
         clock = [0.0]
         rows = [f"2004-02-28 00:{m:02d}:00.0 {m} 1 20 40 45 2.7" for m in range(0, 30)]

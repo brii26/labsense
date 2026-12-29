@@ -7,13 +7,13 @@ import urllib.request
 SAMPLE = [  # three sensors in one 5-minute window; sensor 7 runs 6 degrees hot
     {"moteid": 3, "n_readings": 10, "temperature_mean": 21.0, "humidity_mean": 35.0,
      "light_mean": 300.0, "voltage_mean": 2.6, "temperature_std": 0.1, "humidity_range": 0.3,
-     "temp_delta_prev": 0.0, "temp_diff_nb": 0.1},
+     "temp_delta_prev": 0.0, "temp_diff_nb": 0.1, "temp_diff_nb_trend": 0.0},
     {"moteid": 5, "n_readings": 10, "temperature_mean": 21.4, "humidity_mean": 34.0,
      "light_mean": 320.0, "voltage_mean": 2.6, "temperature_std": 0.1, "humidity_range": 0.2,
-     "temp_delta_prev": 0.1, "temp_diff_nb": 0.3},
+     "temp_delta_prev": 0.1, "temp_diff_nb": 0.3, "temp_diff_nb_trend": 0.1},
     {"moteid": 7, "n_readings": 10, "temperature_mean": 27.5, "humidity_mean": 30.0,
      "light_mean": 310.0, "voltage_mean": 2.6, "temperature_std": 0.1, "humidity_range": 0.2,
-     "temp_delta_prev": 6.2, "temp_diff_nb": 6.1},
+     "temp_delta_prev": 6.2, "temp_diff_nb": 6.1, "temp_diff_nb_trend": 6.0},
 ]
 
 

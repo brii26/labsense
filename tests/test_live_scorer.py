@@ -88,6 +88,18 @@ class LiveScorerTest(unittest.TestCase):
             self.assertEqual(second["alerts"], [])
             self.assertEqual(len(posted), 1)
 
+            # Late reading arriving for an already-seen window triggers re-scoring of that window
+            k_late, v_late = to_message("2004-03-16 14:03:00.0 3 1 27.5 35.0 900.0 2.6")
+            writer.add(_FakeMsg(k_late, v_late.encode(), offset=100))
+            writer.flush()
+            with (
+                patch("src.alert_receiver.detect.call", side_effect=fake_call),
+                patch("src.serving.live_scorer.post", side_effect=fake_post),
+            ):
+                third = scorer.step()
+            self.assertEqual(third["windows_scored"], 1)
+            self.assertEqual([a.moteid for a in third["alerts"]], [1])
+
 
 if __name__ == "__main__":
     unittest.main()
