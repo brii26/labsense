@@ -1,5 +1,8 @@
 """Raw store through a real broker: time partitions, as-received rows, file-age metric."""
 
+import json
+import math
+import os
 import re
 import tempfile
 import threading
@@ -12,9 +15,11 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from prometheus_client import start_http_server
 
+from src.ingestion import raw_store
 from src.ingestion.consumer import consume
 from src.ingestion.raw_store import RawWriter
 from src.streamer.publish import to_message
+from src.streamer.run_c07 import reconcile_raw
 from tests.test_dlq import SERVERS, new_topic, send
 from tests.test_kafka_order import broker_up
 
@@ -100,6 +105,91 @@ class RawStoreTest(unittest.TestCase):
         print(f"file age after a 5 s pause with no data: {paused:.1f} s")
         self.assertLess(max(flowing), 3.5)
         self.assertGreater(paused, 5)
+
+
+class _FakeMsg:
+    def __init__(self, key: str | None, payload: bytes, offset: int = 0):
+        self._key = key.encode() if key is not None else None
+        self._payload = payload
+        self._offset = offset
+
+    def key(self) -> bytes | None:
+        return self._key
+
+    def value(self) -> bytes:
+        return self._payload
+
+    def partition(self) -> int:
+        return 0
+
+    def offset(self) -> int:
+        return self._offset
+
+    def timestamp(self) -> tuple[int, int]:
+        return (1, 1_700_000_000_000)
+
+
+class FreshnessAndAccountingTest(unittest.TestCase):
+    def test_stale_parquet_on_disk_does_not_skew_startup_freshness(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stale_dir = root / "date=2004-03-01" / "hour=00"
+            stale_dir.mkdir(parents=True)
+            stale = stale_dir / "part-stale.parquet"
+            stale.write_bytes(b"old")
+            old_ts = time.time() - 3600
+            os.utime(stale, (old_ts, old_ts))
+
+            writer = RawWriter(root)
+            self.assertTrue(math.isnan(raw_store._newest_file_age()))
+
+            key, body = to_message(ROWS[0])
+            writer.add(_FakeMsg(key, body.encode(), offset=1))
+            writer.flush()
+            self.assertLess(raw_store._newest_file_age(), 2.0)
+
+            raw_store._last_flush_time = time.time() - 400
+            self.assertGreater(raw_store._newest_file_age(), 300)
+
+    def test_writer_reconciles_written_and_deduplicated_messages(self):
+        with tempfile.TemporaryDirectory() as d:
+            writer = RawWriter(Path(d))
+            msgs = [to_message(r) for r in ROWS[:3]]
+            for i, (k, v) in enumerate(msgs):
+                self.assertTrue(writer.add(_FakeMsg(k, v.encode(), offset=i)))
+            # Duplicate sensor+timestamp skipped and counted
+            self.assertFalse(writer.add(_FakeMsg(msgs[0][0], msgs[0][1].encode(), offset=10)))
+            self.assertFalse(writer.add(_FakeMsg(msgs[1][0], msgs[1][1].encode(), offset=11)))
+            # Malformed body still stored as received
+            self.assertTrue(writer.add(_FakeMsg("48", b"{bad json", offset=12)))
+            writer.flush()
+
+            stats = writer.stats()
+            self.assertEqual(stats, {"written": 4, "deduped": 2, "buffered": 0})
+            self.assertEqual(stats["written"] + stats["deduped"], 6)
+
+    def test_c07_raw_reconciliation_matches_valid_epochs_and_dedupes(self):
+        with tempfile.TemporaryDirectory() as d:
+            writer = RawWriter(Path(d))
+            valid_epochs: set[int] = set()
+            for i in range(20):
+                k, v = to_message(ROWS[0].replace("14:03:45.0", f"14:03:{i:02d}.0"))
+                epoch = 9_000_000 + i
+                body = json.loads(v) | {"epoch": epoch}
+                writer.add(_FakeMsg(k, json.dumps(body).encode(), offset=i))
+                valid_epochs.add(epoch)
+            writer.flush()
+
+            rec = reconcile_raw(Path(d), valid_epochs, deduped=0)
+            self.assertEqual(rec["written_valid"], 20)
+            self.assertEqual(rec["unexplained"], 0)
+            self.assertEqual(rec["valid_ratio"], 1.0)
+
+            # Missing 2 valid messages out of 20 -> 90% (< 95%), unexplained == 2
+            extra = valid_epochs | {9_000_998, 9_000_999}
+            rec_gap = reconcile_raw(Path(d), extra, deduped=0)
+            self.assertEqual(rec_gap["unexplained"], 2)
+            self.assertLess(rec_gap["valid_ratio"], 0.95)
 
 
 if __name__ == "__main__":
