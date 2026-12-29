@@ -115,3 +115,11 @@ Each component decision, alternatives considered, rationale, and known consequen
 | Serving, alerts & monitoring | BentoML + `live_scorer` + Python `http.server` receiver + Prometheus + Alertmanager + Pushgateway + Grafana 12.3 | `/predict`, `/info`, `/health`, `/reload-model`, `/metrics`, 3-layer SLI/SLO & burn-rate alerts ([ADR 010](docs/adr/010-serving-alerting-observability.md)) |
 | Data streamer | Python 60x+ replay + hot-reloaded JSON scenario + truth log | Supports `offset`, `spike`, `drift`, `stuck`, `shift_all`, `silent`, `corrupt`, `replay` ([ADR 011](docs/adr/011-data-streamer.md)) |
 | Deployment & CI/CD | Docker Compose + GitLab CI (`ruff`, `pytest`, Kaniko build, Trivy scan) | Single-command clean-state startup and 4-stage CI pipeline |
+
+## Team
+
+| NIM | Name | Role & Responsibilities |
+|:---|:---|:---|
+| `13523097` | Shanice Feodora Tjahjono | **Data Quality, Chaos Testing & Documentation**: 8-rule quality gate & data quality SLIs, model quality proxy evaluation, chaos & robustness testing (C01, C03, C05, C07, C08, C11), Architecture Decision Records (ADRs), and Final Report |
+| `13523126` | Brian Ricardo Tamin | **Streaming DataOps, Features, Serving & Platform Integration**: Data streamer & fault injection, Kafka ingestion, data contract & DLQ, raw storage & data versioning, feature engineering & Feast, BentoML serving, Docker Compose & GitLab CI/CD, end-to-end integration |
+| `13523142` | Nathanael Rachmat | **ML Pipeline, Orchestration & Observability**: Data split design, XGBoost + Optuna training & MLflow registry/promotion gate, Evidently drift & retrain loop, Apache Airflow DAG, webhook & Alertmanager routing, Prometheus/Grafana SLI/SLO monitoring & baseline calibration |
