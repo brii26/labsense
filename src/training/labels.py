@@ -16,8 +16,11 @@ from src.streamer.replay import row_time
 from src.streamer.scenario import Fault
 
 FIELDS = len(RAW_COLUMNS)
-DURATIONS = [20, 40, 60, 120]  # minutes
-CELSIUS = (3.0, 10.0)  # size of an offset, applied with a random sign
+DURATIONS = [20, 40, 60, 120, 180]  # minutes
+CELSIUS = (2.0, 9.0)  # size of an offset, applied with a random sign
+DRIFT_RATES = (0.5, 1.5)  # degrees C per hour for slow drift faults
+DRIFT_CAPS = (4.0, 8.0)  # max drift amplitude in degrees C
+DRIFT_DURATIONS = [180, 240, 360]  # minutes
 
 
 def read_lines(path: Path, rows: int) -> list[str]:
@@ -42,8 +45,10 @@ def to_frame(lines: list[str]) -> pd.DataFrame:
     return df[COLUMNS]
 
 
-def make_scenario(lines: list[str], count: int, seed: int) -> list[Fault]:
-    """`count` offset faults at random sensors and times inside the span of the rows."""
+def make_scenario(
+    lines: list[str], count: int, seed: int, include_drift: bool = True
+) -> list[Fault]:
+    """`count` sustained offset and slow drift faults at random sensors and times."""
     rng = random.Random(seed)
     sensors = sorted({int(line.split()[3]) for line in lines})
     first, last = row_time(lines[0]), row_time(lines[-1])
@@ -51,17 +56,32 @@ def make_scenario(lines: list[str], count: int, seed: int) -> list[Fault]:
     faults = []
     for i in range(count):
         start = first + timedelta(seconds=rng.uniform(0, span * 0.9))
-        sign = rng.choice([-1, 1])
-        faults.append(
-            Fault(
-                id=f"T{i + 1:03d}",
-                type="offset",
-                sensor=rng.choice(sensors),
-                start=start.replace(microsecond=0),
-                duration_minutes=rng.choice(DURATIONS),
-                params={"celsius": round(sign * rng.uniform(*CELSIUS), 2)},
+        if include_drift and count >= 3 and i % 3 == 2:
+            faults.append(
+                Fault(
+                    id=f"T{i + 1:03d}",
+                    type="drift",
+                    sensor=rng.choice(sensors),
+                    start=start.replace(microsecond=0),
+                    duration_minutes=rng.choice(DRIFT_DURATIONS),
+                    params={
+                        "celsius_per_hour": round(rng.uniform(*DRIFT_RATES), 2),
+                        "max_celsius": round(rng.uniform(*DRIFT_CAPS), 2),
+                    },
+                )
             )
-        )
+        else:
+            sign = rng.choice([-1, 1])
+            faults.append(
+                Fault(
+                    id=f"T{i + 1:03d}",
+                    type="offset",
+                    sensor=rng.choice(sensors),
+                    start=start.replace(microsecond=0),
+                    duration_minutes=rng.choice(DURATIONS),
+                    params={"celsius": round(sign * rng.uniform(*CELSIUS), 2)},
+                )
+            )
     return faults
 
 
@@ -69,19 +89,38 @@ def inside(df: pd.DataFrame, fault: Fault) -> pd.Series:
     """Rows of the fault's sensor whose time lies in the fault's window."""
     t = pd.to_datetime(df["timestamp"], format="mixed")  # some rows have no fractional seconds
     end = fault.start + timedelta(minutes=fault.duration_minutes)
-    return (df["moteid"] == fault.sensor) & (t >= fault.start) & (t < end)
+    sensor_ok = True if fault.sensor == "all" else (df["moteid"] == fault.sensor)
+    return sensor_ok & (t >= fault.start) & (t < end)
 
 
 def apply_and_label(df: pd.DataFrame, faults: list[Fault]) -> pd.DataFrame:
-    """The table with the offsets applied and a `label` (1 inside a fault window) and `fault_id`."""
+    """Apply offset, spike, shift_all, and drift faults with `label` and `fault_id`."""
     out = df.copy()
     out["label"] = 0
     out["fault_id"] = ""
+    t = pd.to_datetime(df["timestamp"], format="mixed")
     for f in faults:
         hit = inside(df, f)
-        out.loc[hit, "temperature"] += f.params["celsius"]
-        out.loc[hit, "label"] = 1
-        out.loc[hit, "fault_id"] = (out.loc[hit, "fault_id"] + ";" + f.id).str.lstrip(";")
+        if not hit.any():
+            continue
+        if f.type in ("offset", "spike", "shift_all"):
+            delta = pd.Series(float(f.params["celsius"]), index=df.index[hit])
+        elif f.type == "drift":
+            hours = (t.loc[hit] - pd.Timestamp(f.start)).dt.total_seconds() / 3600.0
+            delta = (hours * float(f.params["celsius_per_hour"])).clip(
+                upper=float(f.params["max_celsius"])
+            )
+        else:
+            continue
+        changed = delta != 0.0
+        active_idx = delta.index[changed]
+        if len(active_idx) == 0:
+            continue
+        out.loc[active_idx, "temperature"] += delta.loc[active_idx]
+        out.loc[active_idx, "label"] = 1
+        out.loc[active_idx, "fault_id"] = (
+            out.loc[active_idx, "fault_id"] + ";" + f.id
+        ).str.lstrip(";")
     return out
 
 
@@ -95,10 +134,12 @@ def mismatches(lines: list[str], faults: list[Fault], labelled: pd.DataFrame) ->
     problems = []
     changed = []
     for line in lines:
-        truth.observe(line, faults)
         was = float(line.split()[4])
         now = float(inject(line, faults).split()[4])
-        changed.append(was != now)
+        did_change = was != now
+        if did_change:
+            truth.observe(line, faults)
+        changed.append(did_change)
     for i, (c, label) in enumerate(zip(changed, labelled["label"], strict=True)):
         if c != bool(label):
             problems.append(f"row {i}: injection changed it={c}, label={label}")

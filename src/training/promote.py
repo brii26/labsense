@@ -13,6 +13,8 @@ from src.training.train import data_version, window_table
 from src.training.tune import FIRST
 
 WEAK = FIRST | {"n_estimators": 5, "max_depth": 1, "learning_rate": 0.05, "threshold": 0.95}
+MIN_CANARY_F1 = 0.50
+MIN_CANARY_RECALL = 0.80
 
 
 def canary_f1(version: int) -> float:
@@ -22,10 +24,27 @@ def canary_f1(version: int) -> float:
     return run.data.metrics["f1_canary"]
 
 
-def promote_if_better(version: int) -> tuple[bool, str]:
-    """Promote `version` unless it scores below production; say which and why."""
-    current = stages()["production"]
+def canary_recall(version: int) -> float:
+    """The canary recall that the run behind a registered version logged."""
+    client = MlflowClient()
+    run = client.get_run(client.get_model_version(NAME, str(version)).run_id)
+    return run.data.metrics.get("recall_canary", 0.0)
+
+
+def promote_if_better(
+    version: int,
+    min_f1: float = MIN_CANARY_F1,
+    min_recall: float = MIN_CANARY_RECALL,
+) -> tuple[bool, str]:
+    """Promote `version` only if it meets floor guards and does not regress below production."""
     challenger = canary_f1(version)
+    recall = canary_recall(version)
+    if challenger < min_f1 or recall < min_recall:
+        return False, (
+            f"version {version} refused: canary F1 {challenger:.4f} (min {min_f1:.2f}) or "
+            f"recall {recall:.4f} (min {min_recall:.2f}) below safety floor"
+        )
+    current = stages()["production"]
     if current is None:
         promote(version)
         return True, f"version {version} promoted: nothing was in production"
