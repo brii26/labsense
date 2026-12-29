@@ -11,7 +11,7 @@ import pandas as pd
 from prometheus_client import CollectorRegistry, Gauge
 
 from src.alert_receiver.detect import records
-from src.features.windows import nearest, read_locations
+from src.features.windows import apply_sensor_baselines, nearest, read_locations
 from src.metrics_push import push
 from src.serving.client import call
 from src.training.labels import read_lines
@@ -36,6 +36,14 @@ def faulty_windows(
 
 def probe(service: str, windows: pd.DataFrame) -> float:
     """Send the known faulty windows to /predict and export the share flagged."""
+    try:
+        info = json.loads(call(service, "/info", {}))
+        raw_baselines = info.get("sensor_baselines") or {}
+        if raw_baselines:
+            baselines = {int(k): float(v) for k, v in raw_baselines.items()}
+            windows = apply_sensor_baselines(windows, baselines)
+    except Exception:
+        pass
     answers = json.loads(call(service, "/predict", {"windows": records(windows), "probe": True}))
     recall = sum(a["is_fault"] for a in answers) / len(answers)
     RECALL.set(recall)

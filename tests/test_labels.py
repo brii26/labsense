@@ -70,6 +70,17 @@ class LabelTest(unittest.TestCase):
         self.assertAlmostEqual(out.loc[7, "temperature"], 21.2)  # capped at +1.2 C
         self.assertEqual(mismatches(drift_lines, [drift], out), [])
 
+    def test_make_scenario_anchors_faults_on_discontinuous_days(self):
+        discontinuous = [
+            "2004-02-28 01:00:00.0 1 7 20.0 35.0 900 2.6",
+            "2004-02-28 01:05:00.0 2 7 20.0 35.0 900 2.6",
+            "2004-03-21 10:00:00.0 3 7 22.0 35.0 900 2.6",
+            "2004-03-21 10:05:00.0 4 7 22.0 35.0 900 2.6",
+        ]
+        faults = make_scenario(discontinuous, 10, seed=5)
+        days = {f.start.strftime("%Y-%m-%d") for f in faults}
+        self.assertTrue(days <= {"2004-02-28", "2004-03-21"}, days)
+
 
 if __name__ == "__main__":
     unittest.main()

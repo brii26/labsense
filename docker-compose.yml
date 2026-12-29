@@ -1,4 +1,5 @@
 x-app-build: &app-build
+  image: labsense-app:latest
   build:
     context: .
     dockerfile: infra/streamer/Dockerfile
@@ -130,7 +131,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana-oss:12.3.0
+    image: grafana/grafana-oss:12.3.3
     container_name: labsense-grafana
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -173,9 +174,85 @@ services:
       - >-
         exec uv run --no-dev mlflow server
         --backend-store-uri "postgresql+psycopg://$${POSTGRES_USER}:$${POSTGRES_PASSWORD}@postgres:5432/$${MLFLOW_DB}"
-        --default-artifact-root /mlflow
+        --artifacts-destination /mlflow
+        --serve-artifacts
+        --allowed-hosts "*"
         --host 0.0.0.0
         --port 5000
+    healthcheck:
+      test:
+        - "CMD"
+        - "uv"
+        - "run"
+        - "--no-dev"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  airflow:
+    <<: *app-build
+    container_name: labsense-airflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+      pushgateway:
+        condition: service_healthy
+    environment:
+      AIRFLOW_HOME: /opt/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__DAGS_FOLDER: /app/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      AIRFLOW__API__HOST: 0.0.0.0
+      AIRFLOW__API__PORT: "8080"
+      PYTHONPATH: /app
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-labsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-labsense}
+      AIRFLOW_DB: ${AIRFLOW_DB:-airflow}
+      LABSENSE_DB: ${LABSENSE_DB:-labsense}
+      DATA_DIR: /data
+      LABSENSE_RAW_DIR: /raw_live/raw
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      LABSENSE_SERVING_URL: http://serving:3000
+      LABSENSE_PUSHGATEWAY: pushgateway:9091
+      ALERTMANAGER_URL: http://alertmanager:9093
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - airflow_home:/opt/airflow
+      - ./airflow/dags:/app/airflow/dags:ro
+      - ./data:/data
+      - ./data:/app/data
+      - raw_data:/raw_live:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export AIRFLOW__DATABASE__SQL_ALCHEMY_CONN="postgresql+psycopg://$${POSTGRES_USER}:$${POSTGRES_PASSWORD}@postgres:5432/$${AIRFLOW_DB}"
+        && exec uv run --no-dev airflow standalone
+    healthcheck:
+      test:
+        - "CMD"
+        - "uv"
+        - "run"
+        - "--no-dev"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v2/monitor/health', timeout=3)"
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 45s
     restart: unless-stopped
 
   consumer:
@@ -220,8 +297,11 @@ services:
     <<: *app-build
     container_name: labsense-serving
     profiles: ["serving", "demo"]
+    depends_on:
+      mlflow:
+        condition: service_healthy
     environment:
-      LABSENSE_MLFLOW_STORE: /data/mlflow
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     ports:
       - "${SERVING_PORT:-3000}:3000"
     volumes:
@@ -299,6 +379,6 @@ volumes:
   kafka_data:
   raw_data:
   mlflow_artifacts:
-  dvc_remote:
+  airflow_home:
   prometheus_data:
   grafana_data:
