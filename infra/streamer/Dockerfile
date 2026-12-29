@@ -3,4 +3,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY src ./src
+COPY configs ./configs
+COPY feast_repo ./feast_repo
+COPY airflow ./airflow
 ENTRYPOINT ["uv", "run", "--no-dev", "python", "-m", "src.streamer.replay"]

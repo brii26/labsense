@@ -1,3 +1,8 @@
+x-app-build: &app-build
+  build:
+    context: .
+    dockerfile: infra/streamer/Dockerfile
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -84,9 +89,216 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  pushgateway:
+    image: prom/pushgateway:v1.11.0
+    container_name: labsense-pushgateway
+    ports:
+      - "${PUSHGATEWAY_PORT:-9094}:9091"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9091/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: labsense-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus_data:/prometheus
+      - ./infra/monitoring/prometheus.docker.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - ./infra/monitoring/slo_rules.yml:/etc/prometheus/slo_rules.yml:ro
+      - ./infra/monitoring/slo_burn_rules.yml:/etc/prometheus/slo_burn_rules.yml:ro
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+      pushgateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:12.3.0
+    container_name: labsense-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/monitoring/grafana/provisioning-docker:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  mlflow:
+    <<: *app-build
+    container_name: labsense-mlflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-labsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-labsense}
+      MLFLOW_DB: ${MLFLOW_DB:-mlflow}
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlflow_artifacts:/mlflow
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        exec uv run --no-dev mlflow server
+        --backend-store-uri "postgresql+psycopg://$${POSTGRES_USER}:$${POSTGRES_PASSWORD}@postgres:5432/$${MLFLOW_DB}"
+        --default-artifact-root /mlflow
+        --host 0.0.0.0
+        --port 5000
+    restart: unless-stopped
+
+  consumer:
+    <<: *app-build
+    container_name: labsense-consumer
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-labsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-labsense}
+      LABSENSE_DB: ${LABSENSE_DB:-labsense}
+      DATA_DIR: /data
+    ports:
+      - "${CONSUMER_METRICS_PORT:-8000}:8000"
+    volumes:
+      - raw_data:/data
+    entrypoint: ["uv", "run", "--no-dev", "python", "-m", "src.ingestion.consumer"]
+    restart: unless-stopped
+
+  alert-receiver:
+    <<: *app-build
+    container_name: labsense-alert-receiver
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-labsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-labsense}
+      LABSENSE_DB: ${LABSENSE_DB:-labsense}
+    ports:
+      - "${ALERT_RECEIVER_PORT:-8001}:8001"
+    entrypoint: ["uv", "run", "--no-dev", "python", "-m", "src.alert_receiver.receiver"]
+    restart: unless-stopped
+
+  serving:
+    <<: *app-build
+    container_name: labsense-serving
+    profiles: ["serving", "demo"]
+    environment:
+      LABSENSE_MLFLOW_STORE: /data/mlflow
+    ports:
+      - "${SERVING_PORT:-3000}:3000"
+    volumes:
+      - ./data:/data
+    entrypoint:
+      - uv
+      - run
+      - --no-dev
+      - bentoml
+      - serve
+      - src.serving.service:Detector
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+    restart: unless-stopped
+
+  live-scorer:
+    <<: *app-build
+    container_name: labsense-live-scorer
+    profiles: ["demo"]
+    depends_on:
+      serving:
+        condition: service_started
+      alert-receiver:
+        condition: service_started
+    volumes:
+      - raw_data:/data/raw_live:ro
+      - ./data:/data/static:ro
+    entrypoint:
+      - uv
+      - run
+      - --no-dev
+      - python
+      - -m
+      - src.serving.live_scorer
+      - --raw-dir
+      - /data/raw_live/raw
+      - --locations
+      - /data/static/raw/mote_locs.txt
+      - --service
+      - http://serving:3000
+      - --webhook
+      - http://alert-receiver:8001/alerts
+    restart: unless-stopped
+
+  streamer:
+    <<: *app-build
+    container_name: labsense-streamer
+    profiles: ["demo"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ./data:/data:ro
+      - ./configs:/app/configs:ro
+    command:
+      - --sensor
+      - all
+      - --path
+      - /data/splits/stream.txt
+      - --speed
+      - "${STREAMER_SPEED_FACTOR:-60}"
+      - --seed
+      - "${STREAMER_SEED:-42}"
+      - --wall-seconds
+      - "3600"
+      - --kafka
+    restart: "no"
+
 volumes:
   postgres_data:
   kafka_data:
   raw_data:
   mlflow_artifacts:
   dvc_remote:
+  prometheus_data:
+  grafana_data:
