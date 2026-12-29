@@ -46,6 +46,15 @@ class GateTest(unittest.TestCase):
             ok, _ = promote_if_better(self.logged("only", 0.5))
             self.assertTrue(ok)
 
+    def test_broken_model_below_safety_floor_is_refused_even_when_production_is_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            use_store(Path(d))
+            broken = self.logged("broken", 1.01)  # F1 0.0, recall 0.0
+            ok, why = promote_if_better(broken)
+            self.assertFalse(ok)
+            self.assertIn("safety floor", why)
+            self.assertEqual(stages()["production"], None)
+
 
 if __name__ == "__main__":
     unittest.main()

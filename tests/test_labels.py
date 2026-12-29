@@ -50,6 +50,26 @@ class LabelTest(unittest.TestCase):
         self.assertNotEqual(a, make_scenario(LINES, 3, seed=2))
         self.assertEqual({f.sensor for f in a} - {7, 9}, set())
 
+    def test_drift_fault_labels_match_streamer_injection(self):
+        drift_lines = [
+            f"2004-03-16 {14 + m // 60:02d}:{m % 60:02d}:00.0 {m} 7 20.0 35.0 900 2.6"
+            for m in range(0, 120, 15)
+        ]
+        drift = Fault(
+            "D1",
+            "drift",
+            7,
+            datetime(2004, 3, 16, 14, 0),
+            120,
+            {"celsius_per_hour": 1.0, "max_celsius": 1.2},
+        )
+        out = apply_and_label(to_frame(drift_lines), [drift])
+        self.assertEqual(out.loc[0, "label"], 0)  # t == start has delta 0.0
+        self.assertTrue((out.loc[1:, "label"] == 1).all())
+        self.assertAlmostEqual(out.loc[4, "temperature"], 21.0)  # 1 hour -> +1.0 C
+        self.assertAlmostEqual(out.loc[7, "temperature"], 21.2)  # capped at +1.2 C
+        self.assertEqual(mismatches(drift_lines, [drift], out), [])
+
 
 if __name__ == "__main__":
     unittest.main()
