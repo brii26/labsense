@@ -18,14 +18,17 @@ Sistem memutar ulang data Intel Berkeley Research Lab sebagai stream 60x lebih c
 
 **Hasil utama setelah integrasi penuh Docker Compose dan pengujian ulang (30 Desember 2026):**
 
-- **Platform clean-state dan suite pengujian:** Seluruh 10 service dasar (PostgreSQL, Kafka KRaft, MLflow, Airflow 3.4.1, Consumer, Alert Receiver, Prometheus, Alertmanager, Pushgateway, Grafana 12.3) plus profile `serving`/`demo` berjalan sehat dengan satu perintah `docker compose up -d --build --wait` (5/5 target Prometheus `up`). Seluruh **121/121 test pytest** (termasuk 15 integration test Kafka/PostgreSQL) lulus 100%.
-- **Kualitas deteksi meningkat drastis:** Setelah menambahkan fitur `temp_diff_nb_trend`, median tetangga, baseline per sensor, label drift sintetis, dan kalibrasi ambang berbobot recall, C01 (+5,0 C) kini terdeteksi di **17 dari 18 jendela** (sebelumnya 3/18) dan C03 (slow drift +0,5 C/jam) terdeteksi di **72 dari 120 jendela** sejak jam ke-2,7 (sebelumnya 2/120 di jam ke-9,2). Pada benchmark 3 model, **XGBoost + Optuna** mengungguli Rule-based dan Isolation Forest di canary maupun holdout (hingga canary F1 `0,557` dan recall `0,881` pada full split).
-- **Ketahanan DataOps dan operasional:** Semua 45 pesan rusak masuk DLQ dengan alasan akurat dan **855/855 (100%)** pesan valid terekonsiliasi di raw Parquet (C07); replay 900 baris tidak menggandakan data maupun mengubah fitur (C08); 2 live injection lewat `LiveInjector` + Kafka cocok 100% dengan truth log (C07 34/34 DLQ, C01 17/18 jendela alert); kenaikan suhu seluruh ruangan +4,0 C tidak menaikkan flag rate dan memicu retrain dengan gate promosi yang menjaga production (C05); dan DAG Airflow 4 task (`gate -> features -> drift -> retrain`) berjalan penuh 4/4 `success` serta mengirim alert `PipelineTaskFailed` melalui Alertmanager ke `alert-receiver` (C11).
+- **Platform:** 10 service dasar berjalan dengan satu perintah `docker compose up -d --build --wait`, dan seluruh 121 test `pytest` lulus.
+- **Deteksi:** offset +5,0 C terdeteksi di **17 dari 18 jendela** (sebelumnya 3), dan drift +0,5 C/jam di **72 dari 120 jendela** (sebelumnya 2). XGBoost + Optuna mengungguli Rule-based dan Isolation Forest di canary dan holdout.
+- **Ketahanan data:** semua 45 pesan rusak masuk DLQ dengan alasan yang benar, 855 dari 855 pesan valid tersimpan (C07), dan pengiriman ulang 900 baris tidak menggandakan data (C08).
+- **Injeksi langsung:** hasil dua kasus dicocokkan dengan truth log, yaitu 34 dari 34 pesan rusak di DLQ (C07) dan 17 dari 18 jendela alert (C01).
+- **Operasional:** kenaikan suhu seluruh ruangan +4,0 C tidak menaikkan flag rate (C05). DAG Airflow berjalan 4/4 `success`, dan alert kegagalan pipeline sampai ke `alert-receiver` (C11).
 
 **Catatan keterbatasan yang tersisa:**
 
-- Secara default training membaca 100.000 baris pertama per split untuk kecepatan, sehingga pada hari stream (`2004-03-21`) yang sudah bergeser dari awal periode training, flag rate tanpa gangguan masih sekitar 17,4% (turun dari 21,6%) dan recall canary probe rata-rata 0,751 (jendela Prometheus 0,800). Pelatihan penuh pada seluruh split `train` sudah terbukti mengangkat recall canary ke 0,881.
-- Jalur live scoring (`live_scorer.py`) menghitung fitur langsung memakai kode pandas bersama (bukan membaca online store Feast), sementara Feast offline dan online store dimaterialisasi otomatis pada setiap run DAG Airflow.
+- **Alert palsu masih tinggi.** Uji C01 juga menghasilkan 52 alert pada 11 sensor lain. Pada hari stream `2004-03-21`, 17,4% jendela ditandai rusak tanpa gangguan yang disuntikkan.
+- **Recall belum mencapai target.** Rata-rata recall canary probe adalah 0,751 dari target 0,80. Training default hanya membaca 100.000 baris pertama per split. Eksperimen dengan seluruh baris mencapai recall canary 0,881.
+- **Feast belum dipakai di jalur prediksi.** Live scorer menghitung fitur langsung dengan kode pandas bersama.
 
 ## 2. Arsitektur Sistem
 
@@ -172,6 +175,8 @@ Empat fitur absolut (`temperature_mean`, `humidity_mean`, `light_mean`, `voltage
 
 ### 4.4 Metrik dan proxy di production
 
+**Gate promosi dan model awal.** Challenger hasil retrain harus mencapai canary F1 minimal 0,50 dan recall minimal 0,80, serta mengungguli F1 production minimal 0,02. Model dengan konfigurasi default di tabel 4.2 (F1 0,480 dan recall 0,763) **belum memenuhi kedua batas tersebut**. Model production pertama tidak melewati gate ini, karena langkah setup di README (`registry --demo`) menetapkannya secara langsung agar layanan memiliki model awal. Gate baru berlaku untuk model hasil retrain. Melatih model awal dengan seluruh baris split, yang mencapai F1 0,557 dan recall 0,881, akan memenuhi kedua batas.
+
 Metrik utama adalah **F1** karena kelas rusak sangat tidak seimbang, didampingi **Recall** sebagai guard terpisah (target `>= 0,80`) agar sensor rusak tidak terlewat. Karena di production tidak ada ground truth, **canary probe** (`src/serving/canary.py`) secara berkala mengirim jendela bergangguan sintetis ke BentoML (`probe=True`, menggunakan `sensor_baselines` dari `/info`) dan mengekspor `labsense_canary_probe_recall` ke Pushgateway.
 
 ### 4.5 Ambang `fault_score`
@@ -199,16 +204,20 @@ Ambang disimpan sebagai parameter MLflow bersama `sensor_baselines.json`, sehing
 |:---|---:|---:|:---|:---|
 | Ketersediaan layanan `/predict` | 100% | **100%** | 99% | Terpenuhi |
 | Latensi di bawah 200 ms | 100% (p95 9,7 ms) | **100% (p95 24,3 ms)** | 99% | Terpenuhi |
-| Pesan sesuai kontrak (clean) | 99,9% | 98,9% (mencakup uji C07) | 99% | Terpenuhi |
-| Usia file raw maksimum saat run | 2.313 s (file lama) | **133,1 s** (< 300 s) | < 300 s | Terpenuhi |
+| Pesan sesuai kontrak | 99,9% | 98,9% (termasuk pesan rusak dari uji C07) | 99% | Terpenuhi pada data bersih (28 Des); 30 Des di bawah target karena injeksi |
+| Kesegaran data (file raw berusia < 300 s) | 96,1% | 73,3% (termasuk masa sebelum stream dimulai) | 95% | **Belum pada 30 Des** |
+| Usia file raw maksimum saat run | 2.313 s (file lama) | 133,1 s | < 300 s | Terpenuhi pada 30 Des |
 | Kelengkapan setelah gate | 88,2% | **88,2%** | 85% | Terpenuhi |
 | Validitas setelah gate | 85,9% | **85,9%** | 85% | Terpenuhi |
-| Recall canary probe | 0,653 (0,55 - 0,79) | **0,751 rata-rata 5 probe** (0,636 - 0,828; jendela Prom **0,800**) | min. 0,80 | Mendekati / terpenuhi (0,881 pada full split) |
-| Proporsi fitur drift (`2004-03-21`) | 0,556 | **0,500** (5 dari 10 fitur) | < 0,30 | Drift alami terdeteksi, memicu retrain |
+| Flag rate | 0,4% | 7,55% (termasuk uji gangguan C01 dan C03) | 0,1 - 2% | Terpenuhi pada data tanpa gangguan (28 Des); 30 Des di atas target |
+| Recall canary probe | 0,653 (0,55 - 0,79) | 0,751 rata-rata 5 probe (0,636 - 0,828); 0,7997 pada jendela Prometheus | min. 0,80 | **Belum**, tetapi meningkat |
+| Proporsi fitur drift (`2004-03-21`) | 0,556 | 0,500 (5 dari 10 fitur) | < 0,30 | **Belum**: data hari itu bergeser secara alami |
+
+Pengukuran 30 Desember dilakukan bersamaan dengan uji chaos, sehingga bukan baseline yang bersih. Nilai pesan sesuai kontrak dan flag rate pada hari itu ikut dipengaruhi gangguan yang disuntikkan.
 
 ![Dashboard SLI di Grafana](grafana-sli-three-layers.png)
 
-*Gambar 2. Dashboard SLI tiga lapis di Grafana.*
+*Gambar 2. Dashboard SLI tiga lapis di Grafana. Tangkapan layar berasal dari sesi terpisah, sehingga nilainya berbeda dari tabel.*
 
 ### 5.3 Skenario chaos yang dipilih
 
@@ -225,22 +234,24 @@ Ambang disimpan sebagai parameter MLflow bersama `sensor_baselines.json`, sehing
 
 | Kasus | Harapan | Hasil terbaru (setelah fix) | Status |
 |:---|:---|:---|:---|
-| [C01](test_results/chaos-c01.md) | Offset +5 C terdeteksi, alert terkirim, cocok truth log | **17/18 jendela** sensor 48 terdeteksi (sebelumnya 3/18), 69/69 alert masuk PostgreSQL `alerts`; **live streamer -> Kafka -> `LiveScorer` -> BentoML** juga cocok **17/18** terhadap truth log (161 baris); +1,5 C terdeteksi 1/18 | **Terpenuhi** |
-| [C03](test_results/chaos-c03.md) | Drift +0,5 C/jam terdeteksi sekitar jam ke-5 | **72/120 jendela** terdeteksi (sebelumnya 2/120), pertama di **2,7 jam (+1,33 C)** dan konsisten tiap 5 menit mulai **+2,08 C** sampai **+4,96 C** | **Terpenuhi** |
-| [C05](test_results/chaos-c05.md) | Drift terdeteksi tanpa lonjakan alert, memicu retrain & gate | `temperature_mean` PSI naik **0,86 -> 3,87**; flag rate turun **17,4% -> 15,5%** (hanya 6/10.222 jendela flip); live retrain melatih challenger v5 (recall `0,7955`, F1 `0,2126`) yang **ditolak aman oleh promotion gate** sehingga v2 tetap production & v1 tetap archived | **Terpenuhi** |
+| [C01](test_results/chaos-c01.md) | Offset +5 C terdeteksi, alert terkirim, cocok truth log | **17/18 jendela** sensor 48 terdeteksi (sebelumnya 3/18), 69/69 alert masuk PostgreSQL `alerts`; **live streamer -> Kafka -> `LiveScorer` -> BentoML** juga cocok **17/18** terhadap truth log (161 baris); +1,5 C terdeteksi 1/18. Dari 69 alert, **52 berasal dari 11 sensor lain** | **Terpenuhi untuk deteksi**, alert palsu masih tinggi |
+| [C03](test_results/chaos-c03.md) | Drift +0,5 C/jam terdeteksi sekitar jam ke-5 | **72/120 jendela** terdeteksi (sebelumnya 2/120), pertama di **2,7 jam (+1,33 C)** dan konsisten tiap 5 menit mulai **+2,08 C** sampai **+4,96 C**. Ada **114 alert pada 27 sensor lain** (2,2% dari jendela sensor lain) | **Terpenuhi untuk deteksi**, dengan alert palsu |
+| [C05](test_results/chaos-c05.md) | Drift terdeteksi tanpa lonjakan alert, memicu retrain & gate | `temperature_mean` PSI naik **0,86 -> 3,87**; flag rate turun **17,4% -> 15,5%** (hanya 6/10.222 jendela flip). Retrain dijalankan terpisah lewat `run_retrain` pada data asli hari yang sama; challenger v5 (recall `0,7955`, F1 `0,2126`) **ditolak promotion gate** sehingga v2 tetap production & v1 tetap archived | **Terpenuhi**, retrain diuji terpisah dari kenaikan +4,0 C |
 | [C07](test_results/chaos-c07.md) | Pesan rusak masuk DLQ + >=95% valid di raw Parquet + live truth log | **45/45** masuk DLQ dengan alasan field-level tepat; **855/855 (100%)** baris valid terekonsiliasi di raw Parquet (`unexplained=0`); **live streamer `corrupt` -> Kafka -> Postgres DLQ cocok 34/34** dengan truth log | **Terpenuhi** |
 | [C08](test_results/chaos-c08.md) | Tidak ada data ganda di raw maupun fitur | 0 -> 900 -> **tetap 900** baris di raw Parquet live consumer; fitur dengan dan tanpa duplikat **identik** | **Terpenuhi** |
-| [C11](test_results/chaos-c11.md) | Notifikasi terkirim ke receiver, retry idempoten, DAG jalan di Airflow | Retry menghasilkan file identik (`58.425` gate / `10.411` fitur); Alertmanager mengirim webhook **`PipelineTaskFailed` ke `alert-receiver`**; eksekusi langsung via **Airflow 3.4.1 `LocalExecutor`** lulus **4/4 task** (`gate` menyimpan **9.585 baris karantina** di PostgreSQL, `features` mematerialisasi Feast `online.db`) | **Terpenuhi** |
+| [C11](test_results/chaos-c11.md) | Notifikasi terkirim ke receiver, retry idempoten, DAG jalan di Airflow | Retry menghasilkan file identik (`58.425` gate / `10.411` fitur); Alertmanager mengirim webhook **`PipelineTaskFailed` ke `alert-receiver`**; eksekusi langsung via **Airflow 3.4.1 `LocalExecutor`** lulus **4/4 task** (`gate` menyimpan **9.585 baris karantina** di PostgreSQL, `features` mematerialisasi Feast `online.db`). Kegagalan dan retry dijalankan oleh skrip uji, bukan oleh scheduler | **Terpenuhi**, kegagalan di dalam Airflow belum diuji |
 
 ### 5.5 Analisis
 
-**Deteksi sensor rusak (C01, C03).** Penambahan fitur `temp_diff_nb_trend`, median tetangga, pelatihan dengan gangguan drift sintetis, dan kalibrasi ambang berbobot recall (ambang turun dari `0,92` ke `0,8256`) meningkatkan deteksi C01 dari 3/18 menjadi **17/18 jendela** dan C03 dari 2/120 menjadi **72/120 jendela** (tertangkap jauh sebelum batas p99 alami 2,19 C). Konsekuensi yang jujur dicatat: menurunkan ambang meningkatkan false positive pada sensor lain di holdout (termasuk sensor 25 yang turun dari 18/18 menjadi 12/18 jendela), yang dapat ditekan lebih lanjut dengan melatih pada full split `train.txt`.
+**Deteksi sensor rusak (C01, C03).** Penambahan fitur `temp_diff_nb_trend`, median tetangga, pelatihan dengan gangguan drift sintetis, dan kalibrasi ambang berbobot recall (ambang turun dari `0,92` ke `0,8256`) meningkatkan deteksi C01 dari 3/18 menjadi **17/18 jendela** dan C03 dari 2/120 menjadi **72/120 jendela**. Pada C03, deteksi menjadi konsisten mulai +2,08 C, sekitar batas variasi alami p99 (2,19 C).
 
-**Perubahan ruangan dan loop retrain (C05).** Fitur relatif terhadap tetangga terbukti kebal terhadap kenaikan suhu ruangan +4,0 C (flag rate tidak naik: `0,1744 -> 0,1546`), sementara Evidently mendeteksi lonjakan PSI suhu (`0,86 -> 3,87`) dan memicu retrain otomatis. Gate keselamatan bekerja tepat sesuai desain: challenger v5 yang belum memenuhi ambang keselamatan F1 `0,50` / recall `0,80` ditahan di status `candidate` sehingga tidak merusak model `production` (v2), dan v1 tetap tersimpan di `archived` untuk rollback.
+Konsekuensinya, ambang yang lebih rendah menambah alert palsu. Pada C01, 52 dari 69 alert berasal dari 11 sensor yang tidak diberi gangguan, termasuk sensor 25 di 12 dari 18 jendela. Pada C03 ada 114 alert di 27 sensor lain, naik dari 1 alert sebelum perbaikan. Bagi teknisi, ini berarti sebagian besar alert pada C01 bukan sensor yang benar-benar rusak. Langkah berikutnya untuk menekannya adalah melatih model dengan seluruh split `train.txt`.
+
+**Perubahan ruangan dan loop retrain (C05).** Kenaikan suhu ruangan +4,0 C tidak menaikkan flag rate (`0,1744 -> 0,1546`), sesuai tujuan fitur relatif terhadap tetangga. Evidently mendeteksi lonjakan PSI suhu (`0,86 -> 3,87`), tetapi proporsi fitur drift tetap 0,50 dengan atau tanpa kenaikan tersebut, karena data hari itu sudah bergeser dari data training. Retrain diuji terpisah lewat `run_retrain` pada data asli hari itu dan dipicu oleh pergeseran alami tersebut, bukan oleh kenaikan +4,0 C. Gate bekerja sesuai desain: challenger v5 yang belum memenuhi ambang keselamatan F1 `0,50` / recall `0,80` ditahan di status `candidate` sehingga tidak merusak model `production` (v2), dan v1 tetap tersimpan di `archived` untuk rollback.
 
 **Kualitas data dan injeksi langsung (C07, C08).** Validasi kontrak Pydantic menyaring 100% pesan rusak (45/45 deterministik dan 34/34 live streamer truth log) beserta alasan per field, dengan rekonsiliasi 100% (855/855) baris valid di raw Parquet. Deduplikasi berlapis (`RawWriter` dan Rule 7 quality gate) memastikan replay 900 pesan tidak menggandakan baris maupun mengubah fitur.
 
-**Orkestrasi dan kegagalan operasional (C11).** Seluruh pipeline harian kini berjalan terintegrasi di Docker Compose (`labsense-airflow`, `LocalExecutor` + PostgreSQL, `retries: 2`), terverifikasi 4/4 `success`, dan notifikasi kegagalan `PipelineTaskFailed` terbukti mengalir penuh dari callback Airflow -> Alertmanager -> `alert-receiver`.
+**Orkestrasi dan kegagalan operasional (C11).** Seluruh pipeline harian kini berjalan terintegrasi di Docker Compose (`labsense-airflow`, `LocalExecutor` + PostgreSQL, `retries: 2`), terverifikasi 4/4 `success`. Notifikasi kegagalan `PipelineTaskFailed` terbukti sampai ke `alert-receiver` melalui Alertmanager. Pada uji ini, kegagalan dan pengulangan dijalankan oleh skrip `run_c11`, yang memanggil fungsi callback yang sama dengan DAG. Pemanggilan callback dan retry oleh scheduler Airflow saat task gagal belum diuji.
 
 ![Alert kegagalan pipeline di Alertmanager](alertmanager-pipeline-failure.png)
 
@@ -249,6 +260,8 @@ Ambang disimpan sebagai parameter MLflow bersama `sensor_baselines.json`, sehing
 ### 5.6 Keterbatasan tersisa dan tindak lanjut
 
 - **Skala data training default:** Mengubah default training dari 100.000 baris menjadi full split `train.txt` untuk menurunkan false positive pada sensor ber-mikroklimat unik (seperti sensor 25) dan mempertahankan recall canary di atas 0,88.
+- **Baseline bersih:** Mengulang pengukuran SLI tanpa uji chaos yang berjalan bersamaan.
+- **Kegagalan di dalam Airflow:** Menggagalkan satu task pada run Airflow (`LABSENSE_FAIL_TASK`) untuk membuktikan callback dan retry oleh scheduler.
 - **Konsumsi Feast online store di live serving:** Menghubungkan `live_scorer` atau endpoint `/predict` langsung ke Feast online store (atau PostgreSQL online store `feast_online`) jika nanti skala fitur bertambah.
 - **Notifikasi eksternal:** Menambahkan webhook Discord/Slack di samping `alert-receiver` pada konfigurasi Alertmanager bila dibutuhkan di luar lingkungan demo lokal.
 
