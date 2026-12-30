@@ -36,7 +36,8 @@ PSI mengukur besar perubahan dan tidak terlalu bergantung pada jumlah data, sehi
 - Positif: model lama tetap ada di registry dan dapat dikembalikan.
 - Negatif: versi Evidently harus dikunci karena API-nya berubah antarrilis.
 - Negatif: gate memakai canary set yang tetap. Challenger yang lebih cocok untuk kondisi baru dapat ditolak. Pada uji C05, challenger tidak pernah mencapai selisih +0,02 (lihat [defects.md](../defects.md)).
-- Keterbatasan: retrain dari DAG tidak memanggil `/reload-model`. Setelah promosi, layanan prediksi harus dimuat ulang secara manual. Pemanggilan otomatis hanya tersedia lewat opsi `--service` pada `src/drift/run_retrain.py`.
+- Positif: setelah promosi, DAG memanggil `/reload-model` pada layanan prediksi melalui `LABSENSE_SERVING_URL`. Jika layanan tidak aktif, pemanggilan dilewati dengan peringatan di log dan model harus dimuat ulang secara manual.
+- Keterbatasan: gate hanya berlaku untuk model hasil retrain. Model production pertama ditetapkan langsung oleh langkah setup `registry --demo`.
 
 ## Referensi
 
