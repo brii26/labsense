@@ -8,7 +8,7 @@
 | 13523126 | Brian Ricardo Tamin |
 | 13523142 | Nathanael Rachmat |
 
-Video demo: TODO(tim)
+Video demo: https://youtu.be/LJf1px8EESc
 
 ## 1. Executive Summary
 
