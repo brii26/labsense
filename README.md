@@ -1,5 +1,5 @@
 <div align="center">
-   <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=260&color=0:0F172A,100:0EA5E9&text=LabSense&fontColor=F8FAFC&fontSize=62&desc=IF4054%20Pengoperasian%20Sistem%20Perangkat%20Lunak%20(X-Ops)&descAlignY=76&descSize=17&descColor=BAE6FD" />
+   <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=260&color=0:0F172A,100:0EA5E9&text=LabSense&fontColor=F8FAFC&fontSize=62&desc=IF4054%20Software%20System%20X-Ops&descAlignY=76&descSize=17&descColor=BAE6FD" />
 </div>
 
 <div align="center">
