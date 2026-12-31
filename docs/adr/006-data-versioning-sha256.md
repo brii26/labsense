@@ -11,7 +11,7 @@ Versi data dicatat sebagai **12 karakter pertama hash SHA-256 dari isi data**.
 
 - Setiap run training mencatat `data_version_train`, `data_version_validation`, dan `data_version_canary` di MLflow. Hash dihitung dari baris yang benar-benar dipakai.
 - `src/data/split_dataset.py` membagi dataset menurut `configs/data_split.yaml` dan menulis `manifest.json` berisi jumlah baris serta hash setiap file.
-- File dataset dan hasil pembagiannya dibagikan sebagai `dataset.zip` dan `splits.zip` di Google Drive (tautan di [data-split.md](../data-split.md)).
+- File dataset dan hasil pembagiannya dibagikan sebagai `dataset.zip` dan `splits.zip` di Google Drive (tautan di [data-split.md](../specs/data-split.md)).
 
 ## Alternatif yang Dipertimbangkan
 

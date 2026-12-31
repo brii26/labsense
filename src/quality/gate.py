@@ -1,4 +1,4 @@
-"""Quality gate: the 8 rules of docs/quality-rules.md as pandas checks, each with a decision."""
+"""Quality gate: the 8 rules in docs/specs/quality-rules.md as pandas checks with decisions."""
 
 from collections.abc import Callable
 from dataclasses import dataclass

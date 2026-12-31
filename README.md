@@ -18,7 +18,8 @@ The main challenge is telling a **broken sensor** (one sensor behaving different
 ## Deliverables
 
 - **Architecture Decision Records (ADRs):** [docs/adr/README.md](docs/adr/README.md) (11 entries, one per component)
-- **Final Report (Laporan):** [laporan.pdf](laporan.pdf) (Markdown summary: [docs/laporan.md](docs/laporan.md))
+- **Final Report (Laporan):** [docs/laporan.pdf](docs/laporan.pdf)
+- **Technical Specs & Screenshots:** [docs/specs/](docs/specs/) and [docs/screenshots/](docs/screenshots/)
 - **Test Results & Defect Log:** [docs/test_results/](docs/test_results/) and [docs/defects.md](docs/defects.md)
 - **Demo Video:** https://youtu.be/LJf1px8EESc
 

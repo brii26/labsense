@@ -15,7 +15,7 @@ Memakai **program Python sendiri** di `src/streamer/`.
 - Skenario berupa **file JSON** yang dibaca ulang saat file berubah. Ada 8 jenis gangguan: `offset`, `drift`, `stuck`, `silent`, `spike`, `shift_all`, `corrupt`, dan `replay`.
 - Truth log berformat JSON Lines, dengan satu baris ringkasan per gangguan.
 
-Format skenario dijelaskan di [scenario-format.md](../scenario-format.md).
+Format skenario dijelaskan di [scenario-format.md](../specs/scenario-format.md).
 
 ## Alternatif yang Dipertimbangkan
 

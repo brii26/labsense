@@ -56,7 +56,7 @@ def aggregate(clean: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_more_features(table: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFrame:
-    """Add `temperature_std`, `temp_delta_prev`, `humidity_range` (formulas: docs/features.md)."""
+    """Add `temperature_std`, `temp_delta_prev`, `humidity_range` (see docs/specs/features.md)."""
     readings = unique(readings)
     t = pd.to_datetime(readings["timestamp"], format="mixed")
     g = readings.assign(window_start=t.dt.floor(WINDOW)).groupby(["moteid", "window_start"])

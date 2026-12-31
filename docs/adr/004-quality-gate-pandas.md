@@ -13,7 +13,7 @@ Quality gate ditulis sebagai **8 aturan pandas** di `src/quality/gate.py`. Setia
 - Aturan 7 (`moteid` dan `timestamp` berulang): **buang**.
 - Aturan 8 (tegangan di bawah 2,1 V): **lolos**, hanya dihitung.
 
-Daftar lengkap dan alasan setiap aturan ada di [quality-rules.md](../quality-rules.md).
+Daftar lengkap dan alasan setiap aturan ada di [quality-rules.md](../specs/quality-rules.md).
 
 ## Alternatif yang Dipertimbangkan
 
@@ -35,4 +35,4 @@ Kebutuhan utamanya adalah mengarahkan setiap baris ke salah satu dari tiga keput
 
 ## Referensi
 
-`src/quality/gate.py`, `src/pipeline/steps.py`, `docs/quality-rules.md`
+`src/quality/gate.py`, `src/pipeline/steps.py`, `docs/specs/quality-rules.md`

@@ -46,4 +46,4 @@ BentoML memisahkan layanan dari kode model dan menyediakan metrik Prometheus. Al
 
 ## Referensi
 
-`src/serving/`, `src/alert_receiver/`, `infra/monitoring/`, `docker-compose.yml`, `docs/alert-payload.md`
+`src/serving/`, `src/alert_receiver/`, `infra/monitoring/`, `docker-compose.yml`, `docs/specs/alert-payload.md`

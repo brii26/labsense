@@ -1,4 +1,4 @@
-"""Scenario file: a JSON list of faults to inject. Format table: docs/scenario-format.md."""
+"""Scenario file: a JSON list of faults to inject. Format table: docs/specs/scenario-format.md."""
 
 import json
 from dataclasses import dataclass, field
