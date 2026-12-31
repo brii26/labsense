@@ -1,0 +1,30 @@
+{
+  "config": "configs/data_split.yaml",
+  "splits": {
+    "train": {
+      "file": "train.txt",
+      "rows": 1083812,
+      "sha256": "03cb019ab4a6"
+    },
+    "validation": {
+      "file": "validation.txt",
+      "rows": 254521,
+      "sha256": "7ef0c5a40763"
+    },
+    "holdout": {
+      "file": "holdout.txt",
+      "rows": 173001,
+      "sha256": "e3d30020c280"
+    },
+    "canary": {
+      "file": "canary.txt",
+      "rows": 136209,
+      "sha256": "2e48fb14a1e5"
+    },
+    "stream": {
+      "file": "stream.txt",
+      "rows": 257809,
+      "sha256": "89e47d01f9a3"
+    }
+  }
+}
